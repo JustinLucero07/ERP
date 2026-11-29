@@ -124,7 +124,7 @@ export class SalesCommon {
   async snapshot(input: {
     kind: 'invoice' | 'credit_note'; documentId: string; number: string; date: string; dueDate: string | null; currency: string; branchId: string; customerId: string;
     subtotal: string; discount: string; taxTotal: string; total: string; paymentMethod: string; paymentTermsDays: number;
-    lines: Array<{ id: string; code: string | null; description: string; qty: string; unitPrice: string; discount: string; subtotal: string }>;
+    lines: Array<{ id: string; productId?: string | null; code: string | null; description: string; qty: string; unitPrice: string; discount: string; subtotal: string }>;
     lineTaxes: Array<{ lineId: string | null; taxId: string; code: string; rate: string; base: string; amount: string }>;
     modifies: FiscalDocumentSnapshot['modifies']; reason: string | null;
   }): Promise<FiscalDocumentSnapshot> {
@@ -139,11 +139,11 @@ export class SalesCommon {
     const money = (v: string) => dec(v).toFixed(2);
     return {
       documentId: input.documentId, kind: input.kind, number: input.number, date: input.date, dueDate: input.dueDate, currency: input.currency,
-      branch: { code: b!.code, name: b!.name, address: (b!.address as { line1?: string }).line1 ?? null },
+      branch: { id: b!.id, code: b!.code, name: b!.name, address: (b!.address as { line1?: string }).line1 ?? null },
       customer: { partyId: customer.id, idType: customer.idType, idNumber: customer.idNumber, legalName: customer.legalName, email: customer.email, address: addr?.line1 ?? null, phone: customer.phone },
       subtotal: money(input.subtotal), discount: money(input.discount), taxTotal: money(input.taxTotal), total: money(input.total),
       lines: input.lines.map((l) => ({
-        code: l.code ?? 'S/C', description: l.description, qty: dec(l.qty).toString(), unitPrice: dec(l.unitPrice).toString(), discount: money(l.discount), subtotal: money(l.subtotal),
+        productId: l.productId ?? null, code: l.code ?? 'S/C', description: l.description, qty: dec(l.qty).toString(), unitPrice: dec(l.unitPrice).toString(), discount: money(l.discount), subtotal: money(l.subtotal),
         taxes: input.lineTaxes.filter((t) => t.lineId === l.id).map(withLoc),
       })),
       taxes: input.lineTaxes.filter((t) => t.lineId === null).map(withLoc),

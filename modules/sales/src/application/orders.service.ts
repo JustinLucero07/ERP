@@ -50,7 +50,7 @@ export class SalesOrdersService implements OnModuleInit {
       });
     }
     this.entities.register({
-      entity: SALES_ENTITIES.delivery, moduleCode: 'sales', label: 'Despacho', readPermission: 'sales.delivery.read', writePermission: 'sales.delivery.write',
+      entity: SALES_ENTITIES.delivery, moduleCode: 'sales', label: 'Despacho', readPermission: 'sales.delivery.read', writePermission: 'sales.delivery.post',
       fields: [{ key: 'number', label: 'Número', type: 'text' }],
       load: async (id) => this.getDelivery(id).catch(() => null), title: (r) => `Despacho ${r.number ?? ''}`, link: (id) => `/sales/deliveries?id=${id}`,
     });

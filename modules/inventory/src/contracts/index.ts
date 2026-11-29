@@ -24,6 +24,8 @@ export interface PostMovesInput {
   sourceEntity: string;
   sourceId: string;
   sourceNumber?: string | null;
+  /** finer reason of the source document (e.g. adjustment `opening`), forwarded to accounting */
+  detail?: string | null;
   moves: StockMoveRequest[];
 }
 
@@ -38,11 +40,25 @@ export interface PostedMove {
   sourceLineId: string | null;
 }
 
+/** An original (not reversed) move of a source document, with its lot — used to return goods exactly as they left. */
+export interface SourceMove extends PostedMove {
+  lotCode: string | null;
+  lotExpiry: string | null;
+  isSerial: boolean;
+}
+
+export interface StockLevel { productId: string; warehouseId: string; qty: string }
+export interface LotMove {
+  moveId: string; date: string; productId: string; warehouseId: string; lotCode: string; qty: string; unitCost: string; reason: string;
+  sourceEntity: string; sourceId: string; sourceNumber: string | null; reversed: boolean;
+}
+
 export interface ProductInfo {
   id: string;
   code: string;
   name: string;
   type: 'stockable' | 'consumable' | 'service' | 'kit';
+  categoryId: string | null;
   baseUomId: string;
   baseUomCode: string;
   tracking: 'none' | 'lot' | 'serial';
@@ -58,8 +74,14 @@ export interface InventoryPort {
   /** Posts stock moves in the caller's transaction (valuation, lots, balances, kardex). */
   postMoves(input: PostMovesInput): Promise<PostedMove[]>;
   /** Posts the inverse of every move of a source document (same unit costs). */
-  reverseSource(sourceEntity: string, sourceId: string, date: string, reason: PostMovesInput['reason']): Promise<PostedMove[]>;
+  reverseSource(sourceEntity: string, sourceId: string, date: string, reason: PostMovesInput['reason'], detail?: string | null): Promise<PostedMove[]>;
+  /** Moves of a source document that were not reversed (quantities in base unit, cost per base unit). */
+  sourceMoves(sourceEntity: string, sourceId: string): Promise<SourceMove[]>;
   getProducts(ids: string[]): Promise<ProductInfo[]>;
+  /** On-hand quantity (base unit) per product and warehouse. */
+  stockOf(productIds: string[], warehouseId?: string | null): Promise<StockLevel[]>;
+  /** Every move of a lot (traceability: where it came from, where it went). */
+  lotMoves(productId: string, lotCode: string): Promise<LotMove[]>;
   /** Converts a quantity of `uomId` to the product's base unit. */
   toBaseQty(productId: string, uomId: string, qty: string): Promise<string>;
 }
@@ -70,7 +92,7 @@ export const StockMovementPosted = defineEvent({
   type: 'inventory.movement.posted',
   aggregateType: 'inventory.source',
   schema: z.object({
-    sourceEntity: z.string(), sourceId: z.uuid(), sourceNumber: z.string().nullable(), date: z.string(), reason: z.string(),
+    sourceEntity: z.string(), sourceId: z.uuid(), sourceNumber: z.string().nullable(), date: z.string(), reason: z.string(), detail: z.string().nullable().optional(),
     moves: z.array(z.object({ moveId: z.uuid(), productId: z.uuid(), warehouseId: z.uuid(), qty: z.string(), unitCost: z.string(), totalCost: z.string(), affectsValuation: z.boolean() })),
     totalCost: z.string(),
   }),

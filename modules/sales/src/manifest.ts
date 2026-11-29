@@ -8,8 +8,10 @@ import { SalesInvoicesService } from './application/invoices.service.js';
 import { SalesOrdersService } from './application/orders.service.js';
 import { ReceivablesService } from './application/receivables.service.js';
 import { SalesCompanyCreated, SalesModuleEnabled, SalesSetup } from './application/setup.handlers.js';
+import { SalesPortService } from './application/sales-port.service.js';
+import { SalesPortToken } from './contracts/index.js';
 
-const providers = [SalesCommon, SalesOrdersService, SalesInvoicesService, ReceivablesService, SalesSetup, SalesCompanyCreated, SalesModuleEnabled];
+const providers = [SalesPortService, SalesCommon, SalesOrdersService, SalesInvoicesService, ReceivablesService, SalesSetup, SalesCompanyCreated, SalesModuleEnabled];
 
 @Module({ imports: [CoreModule], controllers: [SalesController], providers, exports: providers })
 export class SalesModule {}
@@ -22,6 +24,7 @@ export const salesManifest = defineModule({
   dependsOn: ['core', 'inventory'],
   migrationsDir: fileURLToPath(new URL('../migrations', import.meta.url)),
   nestModule: SalesModule,
+  provides: [{ port: SalesPortToken, implementation: SalesPortService }],
   entities: [
     { code: 'sales.quotation', label: 'entity.quotation', numbering: true, customFields: true, audit: true },
     { code: 'sales.order', label: 'entity.salesOrder', numbering: true, workflow: true, customFields: true, audit: true },

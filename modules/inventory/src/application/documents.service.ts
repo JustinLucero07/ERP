@@ -82,7 +82,7 @@ export class InventoryDocumentsService implements OnModuleInit {
     if (doc.status !== 'draft') throw new DomainError('NOT_DRAFT', 'El documento ya fue contabilizado', 'business_rule');
     const number = await this.nextNumber(INVENTORY_ENTITIES.adjustment);
     await this.engine.postMoves({
-      date: doc.docDate, reason: doc.reason === 'count' ? 'count' : 'adjustment', sourceEntity: INVENTORY_ENTITIES.adjustment, sourceId: id, sourceNumber: number,
+      date: doc.docDate, reason: doc.reason === 'count' ? 'count' : 'adjustment', detail: doc.reason, sourceEntity: INVENTORY_ENTITIES.adjustment, sourceId: id, sourceNumber: number,
       moves: doc.lines.map((l) => ({
         productId: l.productId, warehouseId: doc.warehouseId, qty: l.qty, uomId: l.uomId, unitCost: l.unitCost ?? undefined, lotCode: l.lotCode,
         lotExpiry: l.lotExpiry, serials: l.serials, locationId: l.locationId, sourceLineId: l.id,
@@ -96,7 +96,7 @@ export class InventoryDocumentsService implements OnModuleInit {
     const doc = await this.getAdjustment(id);
     await this.assertWarehouse('inventory.adjustment.post', doc.warehouseId);
     if (doc.status !== 'posted') throw new DomainError('NOT_POSTED', 'Solo se anulan documentos contabilizados', 'business_rule');
-    await this.engine.reverseSource(INVENTORY_ENTITIES.adjustment, id, await this.today(doc.docDate), 'adjustment');
+    await this.engine.reverseSource(INVENTORY_ENTITIES.adjustment, id, await this.today(doc.docDate), 'adjustment', doc.reason);
     await this.markVoided(adjustment, id, reason);
     return this.getAdjustment(id);
   }

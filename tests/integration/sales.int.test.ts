@@ -119,7 +119,8 @@ describe('Fase 3 — ventas + facturación electrónica SRI (simulador local)', 
     expect(await stock(ids.product)).toBe(70); // already delivered: no second stock movement
     ids.invoice = inv.body.id;
 
-    const doc = await waitFor(ids.invoice, 'authorized');
+    let doc = await waitFor(ids.invoice, 'authorized');
+    for (let i = 0; i < 50 && !doc.emailedTo; i++) { await new Promise((r) => setTimeout(r, 100)); doc = (await x.admin.get(`/ec/documents/${doc.id}`)).body; }
     expect(doc).toMatchObject({ docType: '01', number: '001-001-000000001', authorizationNumber: doc.accessKey, emailedTo: 'compras@cliente.test' });
     expect(doc.accessKey).toMatch(/^020320260117927183090011001001000000001\d{8}1\d$/);
     expect(mod11CheckDigit(doc.accessKey.slice(0, 48))).toBe(Number(doc.accessKey[48]));
@@ -197,13 +198,33 @@ describe('Fase 3 — ventas + facturación electrónica SRI (simulador local)', 
     expect(row.buckets.d31_60).toBe('460.00');
   });
 
+  it('returns lot-tracked goods to the same lots (FEFO out, exact lots back)', async () => {
+    const p = await x.admin.post('/inventory/products', { code: 'DET-LOTE', name: 'Desinfectante por lote', type: 'stockable', baseUomId: x.uom.UND, tracking: 'lot', trackExpiry: true, saleTaxId: x.iva15, salePrice: '4' });
+    const adj = await x.admin.post('/inventory/adjustments', { docDate: '2026-03-01', warehouseId: x.wh1, reason: 'opening', lines: [
+      { productId: p.body.id, uomId: x.uom.UND, qty: 5, unitCost: '2.00', lotCode: 'L-OLD', lotExpiry: '2026-12-31' },
+      { productId: p.body.id, uomId: x.uom.UND, qty: 10, unitCost: '2.00', lotCode: 'L-NEW', lotExpiry: '2027-12-31' }] });
+    await x.admin.post(`/inventory/adjustments/${adj.body.id}/post`);
+    const d = await x.admin.post('/sales/invoices', invoiceBody(ids.finalConsumer, [{ productId: p.body.id, qty: 8 }], { paymentMethod: 'cash', docDate: '2026-03-05' }));
+    const inv = await x.admin.post(`/sales/invoices/${d.body.id}/issue`);
+    expect(inv.body.status, JSON.stringify(inv.body)).toBe('posted');
+    const lots = async () => Object.fromEntries(((await x.admin.get(`/inventory/lots?productId=${p.body.id}`)).body as Array<{ code: string; qty: string }>).map((l) => [l.code, Number(l.qty)]));
+    expect(await lots()).toEqual({ 'L-OLD': 0, 'L-NEW': 7 }); // FEFO: the 5 expiring first, then 3 of the newer lot
+    // credit notes to consumidor final are not allowed by the SRI → use a named customer invoice instead
+    const d2 = await x.admin.post('/sales/invoices', invoiceBody(ids.customer, [{ productId: p.body.id, qty: 4 }], { paymentMethod: 'cash', docDate: '2026-03-05' }));
+    const inv2 = (await x.admin.post(`/sales/invoices/${d2.body.id}/issue`)).body;
+    expect(await lots()).toEqual({ 'L-OLD': 0, 'L-NEW': 3 });
+    const cn = await x.admin.post('/sales/credit-notes', { invoiceId: inv2.id, docDate: '2026-03-06', reason: 'Devolución parcial', returnStock: true, lines: [{ invoiceLineId: inv2.lines[0].id, qty: 3 }] });
+    expect(cn.status, JSON.stringify(cn.body)).toBe(201);
+    expect(await lots()).toEqual({ 'L-OLD': 0, 'L-NEW': 6 });
+  });
+
   it('keeps selling when the SRI is down and catches up on retry; rejected documents keep the SRI messages', async () => {
     sim.down = true;
     let signed: Edoc;
     try {
-    const d1 = await x.admin.post('/sales/invoices', invoiceBody(ids.customer, [{ productId: ids.product, qty: 2 }], { paymentMethod: 'cash' }));
+    const d1 = await x.admin.post('/sales/invoices', invoiceBody(ids.customer, [{ productId: ids.product, qty: 2 }], { paymentMethod: 'cash', docDate: '2026-03-12' }));
     const i1 = await x.admin.post(`/sales/invoices/${d1.body.id}/issue`);
-    expect(i1.body.status).toBe('posted'); // the sale never waits for the SRI
+    expect(i1.body.status, JSON.stringify(i1.body)).toBe('posted'); // the sale never waits for the SRI
     signed = await waitFor(i1.body.id, 'signed');
     expect(signed.messages!.at(-1)!.message).toMatch(/No se pudo contactar al SRI|HTTP 503/);
     } finally { sim.down = false; }
@@ -211,7 +232,7 @@ describe('Fase 3 — ventas + facturación electrónica SRI (simulador local)', 
     expect(retry.body.document.status).toBe('authorized');
 
     const bad = await x.admin.post('/parties', { kind: 'person', idType: 'national_id', idNumber: VALID.cedula, legalName: 'RECHAZAR Cliente Demo', roles: ['customer'] });
-    const d2 = await x.admin.post('/sales/invoices', invoiceBody(bad.body.id, [{ productId: ids.service, qty: 1 }], { paymentMethod: 'cash' }));
+    const d2 = await x.admin.post('/sales/invoices', invoiceBody(bad.body.id, [{ productId: ids.service, qty: 1 }], { paymentMethod: 'cash', docDate: '2026-03-12' }));
     const i2 = await x.admin.post(`/sales/invoices/${d2.body.id}/issue`);
     const rejected = await waitFor(i2.body.id, 'rejected');
     expect(rejected.messages!.some((m) => m.stage === 'authorization' && m.message === 'ERROR ESTABLECIMIENTO CERRADO')).toBe(true);

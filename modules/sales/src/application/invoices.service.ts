@@ -1,7 +1,7 @@
 import { Injectable, type OnModuleInit } from '@nestjs/common';
 import { and, asc, desc, eq, gt, inArray, sql, type SQL } from 'drizzle-orm';
 import { coreTables, EntityHooks, EntityRegistry, EventBus } from '@erp/core';
-import { dec, DomainError, newId, notFound } from '@erp/kernel';
+import { dec, Decimal, DomainError, newId, notFound } from '@erp/kernel';
 import { CreditNoteIssued, SALES_ENTITIES, SalesInvoiceIssued, SalesInvoiceVoided } from '../contracts/index.js';
 import { creditNote, creditNoteLine, creditNoteTax, deliveryLine, invoice, invoiceLine, invoiceTax, orderLine, type PaymentMethod } from '../infrastructure/schema.js';
 import { SalesCommon } from './common.service.js';
@@ -252,12 +252,9 @@ export class SalesInvoicesService implements OnModuleInit {
       const toReturn = lines.filter((l) => l.il.productId && l.il.costAmount !== null && dec(l.il.costAmount).greaterThan(0));
       if (toReturn.length) {
         if (!inv.warehouseId) throw new DomainError('VALIDATION', 'La factura no tiene bodega para la devolución', 'validation');
-        const moves = await (await this.c.inventory()).postMoves({
-          date: input.docDate, reason: 'delivery_void', sourceEntity: SALES_ENTITIES.creditNote, sourceId: id, sourceNumber: number,
-          moves: toReturn.map((l) => ({ productId: l.il.productId!, warehouseId: inv.warehouseId!, qty: l.qty, uomId: l.il.uomId ?? undefined,
-            unitCost: dec(l.il.costAmount!).dividedBy(l.il.qty).toDecimalPlaces(6).toString(), sourceLineId: lineIds[lines.indexOf(l)] })),
-        });
-        returnedCost = moves.reduce((a, m) => a.plus(m.totalCost), dec(0));
+        const moves = await this.returnMoves(inv.id, toReturn.map((l) => ({ ...l, creditLineId: lineIds[lines.indexOf(l)]! })), inv.warehouseId);
+        const posted = await (await this.c.inventory()).postMoves({ date: input.docDate, reason: 'delivery_void', sourceEntity: SALES_ENTITIES.creditNote, sourceId: id, sourceNumber: number, moves });
+        returnedCost = posted.reduce((a, m) => a.plus(m.totalCost), dec(0));
       }
     }
     for (const l of lines) await this.db.q.update(invoiceLine).set({ qtyCredited: sql`${invoiceLine.qtyCredited} + ${l.qty}` }).where(eq(invoiceLine.id, l.il.id));
@@ -275,5 +272,43 @@ export class SalesInvoicesService implements OnModuleInit {
     });
     await this.events.publish(CreditNoteIssued, { aggregateId: id, payload: { creditNoteId: id, invoiceId: inv.id, customerId: inv.customerId, returnedCost: returnedCost.toString(), snapshot } });
     return cn;
+  }
+
+  /**
+   * Stock moves that put returned goods back exactly as they left: same lots / serials and the cost of the original
+   * outgoing move (from the invoice itself or from the delivery it billed). Untracked goods use the line's average cost.
+   */
+  private async returnMoves(invoiceId: string, lines: Array<{ il: { id: string; productId: string | null; uomId: string | null; qty: string; costAmount: string | null; deliveryLineId: string | null }; qty: string; creditLineId: string }>, warehouseId: string) {
+    const inventory = await this.c.inventory();
+    const products = await inventory.getProducts(lines.map((l) => l.il.productId!));
+    const fromInvoice = await inventory.sourceMoves(SALES_ENTITIES.invoice, invoiceId);
+    const deliveryIds = [...new Set((await Promise.all(lines.filter((l) => l.il.deliveryLineId).map(async (l) =>
+      (await this.db.q.select({ d: deliveryLine.deliveryId }).from(deliveryLine).where(eq(deliveryLine.id, l.il.deliveryLineId!)))[0]?.d))).filter((x): x is string => Boolean(x)))];
+    const fromDeliveries = (await Promise.all(deliveryIds.map((d) => inventory.sourceMoves(SALES_ENTITIES.delivery, d)))).flat();
+    const out = [];
+    for (const l of lines) {
+      const p = products.find((x) => x.id === l.il.productId)!;
+      if (p.tracking === 'none') {
+        out.push({ productId: p.id, warehouseId, qty: l.qty, uomId: l.il.uomId ?? undefined, unitCost: dec(l.il.costAmount!).dividedBy(l.il.qty).toDecimalPlaces(6).toString(), sourceLineId: l.creditLineId });
+        continue;
+      }
+      const origin = [...fromInvoice.filter((m) => m.sourceLineId === l.il.id), ...fromDeliveries.filter((m) => m.sourceLineId === l.il.deliveryLineId)]
+        .filter((m) => dec(m.qty).isNegative() && m.lotCode).reverse();
+      let left = dec(l.il.uomId ? await inventory.toBaseQty(p.id, l.il.uomId, l.qty) : l.qty);
+      if (p.tracking === 'serial') {
+        const serials = origin.slice(0, left.toNumber()).map((m) => m.lotCode!);
+        if (serials.length < left.toNumber()) throw new DomainError('RETURN_SERIALS', `${p.name}: no se encontraron las series despachadas para devolver`, 'business_rule');
+        out.push({ productId: p.id, warehouseId, qty: left.toString(), serials, unitCost: origin[0]!.unitCost, sourceLineId: l.creditLineId });
+        continue;
+      }
+      for (const m of origin) {
+        if (left.lte(0)) break;
+        const take = Decimal.min(left, dec(m.qty).abs());
+        out.push({ productId: p.id, warehouseId, qty: take.toString(), lotCode: m.lotCode, lotExpiry: m.lotExpiry, unitCost: m.unitCost, sourceLineId: l.creditLineId });
+        left = left.minus(take);
+      }
+      if (left.gt(0)) throw new DomainError('RETURN_LOTS', `${p.name}: la cantidad a devolver supera lo despachado por lotes`, 'business_rule');
+    }
+    return out;
   }
 }

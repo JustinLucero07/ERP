@@ -128,7 +128,7 @@ export const RIDE_TEMPLATE = `<div class="ride">
 </div>`;
 
 export const RIDE_CSS = `body{font-family:Helvetica,Arial,sans-serif;font-size:9pt;color:#111}
-.ride p{margin:2px 0}.strong{font-weight:700}.mono{font-family:'Courier New',monospace;font-size:8.5pt;word-break:break-all}.center{text-align:center}
+.ride p{margin:2px 0}.strong{font-weight:700}.mono{font-family:'Courier New',monospace;font-size:7.5pt;letter-spacing:-.2px;word-break:break-all}.center{text-align:center}
 .box{border:1px solid #444;border-radius:6px;padding:8px;margin-bottom:8px}
 .head{display:flex;gap:8px}.head .issuer{flex:1}.head .doc{flex:1}
 h1{font-size:14pt;margin:0 0 6px}h2{font-size:13pt;margin:6px 0;letter-spacing:.5px}

@@ -260,11 +260,17 @@ export class EdocumentsService implements OnModuleInit {
     return this.templates.renderPdf(tpl, id);
   }
 
-  async ensureRideTemplate() {
+  /** Default editable RIDE template (seeded with the company; recreated here if someone deleted every RIDE template). */
+  async ensureRideTemplate(opts: { sameTransaction?: boolean } = {}) {
     const existing = await this.templates.defaultFor(EC_ENTITY);
     if (existing) return existing;
-    await this.templates.create({ entity: EC_ENTITY, code: 'RIDE', name: 'RIDE (comprobante electrónico)', content: RIDE_TEMPLATE, css: RIDE_CSS, isDefault: true });
-    return (await this.templates.defaultFor(EC_ENTITY))!;
+    const create = () => this.templates.create({ entity: EC_ENTITY, code: 'RIDE', name: 'RIDE (comprobante electrónico)', content: RIDE_TEMPLATE, css: RIDE_CSS, isDefault: true });
+    if (opts.sameTransaction) await create();
+    // concurrent workers may race to create it: do it in its own transaction and simply re-read if another one won
+    else await this.db.runIsolated(this.db.ctx, create).catch(() => undefined);
+    const tpl = await this.templates.defaultFor(EC_ENTITY);
+    if (!tpl) throw new DomainError('NO_TEMPLATE', 'No hay plantilla de RIDE', 'business_rule');
+    return tpl;
   }
 
   // ---------- queries ----------

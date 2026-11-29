@@ -96,7 +96,7 @@ export const creditNoteTax = s.table('credit_note_tax', {
 export const collection = s.table('collection', {
   id: uuid('id').primaryKey(), companyId: uuid('company_id').notNull(), number: text('number').notNull(), customerId: uuid('customer_id').notNull(), docDate: d('doc_date').notNull(),
   method: text('method').$type<'cash' | 'transfer' | 'check' | 'card' | 'withholding' | 'other'>().notNull(), reference: text('reference'), currency: text('currency').notNull(),
-  amount: num('amount').notNull(), allocated: num('allocated').notNull(), unallocated: num('unallocated').notNull(),
+  amount: num('amount').notNull(), allocated: num('allocated').notNull(), unallocated: num('unallocated').notNull(), bankAccountId: uuid('bank_account_id'),
   status: text('status').$type<'posted' | 'voided'>().notNull().default('posted'), notes: text('notes'), ...posting, ...tracking,
 });
 export const collectionAllocation = s.table('collection_allocation', {

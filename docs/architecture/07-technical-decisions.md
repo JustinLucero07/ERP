@@ -62,3 +62,31 @@ Estado: **Propuesto** hasta aprobación. Las marcadas con ⚠️ afectan la esca
 | Webhooks | Firma `t=…,v1=HMAC-SHA256`, reintentos con backoff exponencial (hasta 10), bloqueo de IPs privadas/loopback salvo `WEBHOOKS_ALLOW_PRIVATE` | Integraciones confiables y sin abrir la red interna (SSRF). Riesgo residual: *DNS rebinding* entre la verificación y el envío. |
 | API keys | Por empresa, solo con permisos explícitos (nunca `*` ni más de los del creador), hash SHA-256, se muestran una vez | Mínimo privilegio para integraciones; quedan identificadas en la auditoría (`request_id = apikey:<prefijo>:…`). |
 | Adjuntos | Subida a través de la API (sin URLs públicas); los tipos que el navegador podría ejecutar se descargan, nunca se muestran en línea | Seguridad y funcionamiento detrás de proxy. |
+
+## Ajustes durante la Fase 3
+
+| Tema | Decisión | Motivo |
+|---|---|---|
+| Firma electrónica | XAdES-BES implementada con `node-forge` (lectura del .p12 y RSA) y XML canónico generado por el propio emisor | Las librerías XAdES de Node están abandonadas; generar el XML ya canónico evita depender de un canonicalizador. Se verifica con `xml-crypto` en los tests. |
+| Secretos | `.p12` y su contraseña cifrados con AES-256-GCM usando `SECRETS_KEY` | La base de datos y los respaldos nunca contienen la firma en claro. Perder la clave obliga a volver a cargar las firmas. |
+| SRI caído | La venta nunca espera al SRI: el comprobante se valida al emitir y se envía después | Cumple D3: el SRI no bloquea la operación y el esquema *offline* lo permite. |
+| Correo | `nodemailer` por SMTP; Mailpit en desarrollo | Sin servicios pagos; cualquier SMTP sirve en producción. |
+| Hojas laterales de documentos | Ancho máximo 64 rem | Los editores de líneas con impuestos no cabían en 48 rem. |
+
+## Ajustes durante la Fase 4
+
+| Tema | Decisión | Motivo |
+|---|---|---|
+| Matriz contable | Reglas JSON por evento (lado, rol, monto, por línea/impuesto/movimiento, condición JsonLogic) + resolución de cuentas por rol de lo específico a lo general | Configurable por empresa sin código; montos negativos invierten el lado, así reversos y devoluciones usan las mismas reglas. |
+| Consistencia | Contabilidad es suscriptor **síncrono**: si falta una cuenta o el período está cerrado, el documento de origen no se emite | Cumple "registrar una vez, impactar en todo": no existen ventas sin asiento. |
+| Numeración de asientos | Sin huecos por empresa (`AS-{yyyy}-{seq:6}`) | Libro diario correlativo. Límite conocido: serializa las emisiones de una misma empresa (≈20/s); alternativa documentada en 11-phase-4-plan. |
+| Reportes | Agregación directa sobre `journal_line` con índices | Suficiente para pymes; saldos por período materializados cuando el volumen lo exija. |
+| Exportación | `exceljs` (Excel con números reales) y Gotenberg (PDF) como servicios del núcleo | Reutilizables por los reportes de la Fase 7. |
+
+## Ajustes durante la Fase 5
+
+| Tema | Decisión | Motivo |
+|---|---|---|
+| Fórmulas de nómina | Evaluador propio (aritmética decimal, `if`, `min/max/round`, tablas progresivas), sin ejecución de código | Legible para personal de talento humano y seguro; el mismo motor sirve a futuros cálculos configurables. |
+| Reglas legales | Puerto `PayrollRules` implementado por la localización (parámetros, tablas, conceptos sembrados) | Otro país = otra localización, sin tocar el módulo de nómina. |
+| Control interno | Quien calcula un rol no puede aprobarlo; nadie aprueba su propia solicitud de permiso | Separación de funciones exigible en auditoría. |

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { defineEvent } from '@erp/module-sdk';
+import { defineEvent, definePort } from '@erp/module-sdk';
 
 /** Public API of the sales module. */
 export const SALES_ENTITIES = {
@@ -19,10 +19,10 @@ export const FiscalDocumentSnapshot = z.object({
   date: z.string(),
   dueDate: z.string().nullable(),
   currency: z.string(),
-  branch: z.object({ code: z.string(), name: z.string(), address: z.string().nullable() }),
+  branch: z.object({ id: z.uuid().optional(), code: z.string(), name: z.string(), address: z.string().nullable() }),
   customer: z.object({ partyId: z.uuid(), idType: z.string(), idNumber: z.string(), legalName: z.string(), email: z.string().nullable(), address: z.string().nullable(), phone: z.string().nullable() }),
   subtotal: z.string(), discount: z.string(), taxTotal: z.string(), total: z.string(),
-  lines: z.array(z.object({ code: z.string(), description: z.string(), qty: z.string(), unitPrice: z.string(), discount: z.string(), subtotal: z.string(), taxes: z.array(tax) })),
+  lines: z.array(z.object({ productId: z.uuid().nullable().optional(), code: z.string(), description: z.string(), qty: z.string(), unitPrice: z.string(), discount: z.string(), subtotal: z.string(), taxes: z.array(tax) })),
   taxes: z.array(tax),
   payments: z.array(z.object({ method: z.string(), amount: z.string(), termDays: z.number() })),
   modifies: z.object({ documentId: z.uuid(), number: z.string(), date: z.string() }).nullable(),
@@ -58,9 +58,29 @@ export const CreditNoteIssued = defineEvent({
 export const CollectionPosted = defineEvent({
   type: 'sales.payment.received', aggregateType: SALES_ENTITIES.collection,
   schema: z.object({ collectionId: z.uuid(), number: z.string(), customerId: z.uuid(), docDate: z.string(), method: z.string(), amount: z.string(), currency: z.string(),
-    allocations: z.array(z.object({ invoiceId: z.uuid(), amount: z.string() })), unallocated: z.string() }),
+    allocations: z.array(z.object({ invoiceId: z.uuid(), amount: z.string() })), unallocated: z.string(),
+    /** cash box or bank account where the money went (banking module); null = by payment method */
+    bankAccountId: z.uuid().nullable().optional() }),
 });
 export const CollectionVoided = defineEvent({
   type: 'sales.payment.voided', aggregateType: SALES_ENTITIES.collection,
   schema: z.object({ collectionId: z.uuid(), number: z.string(), reason: z.string() }),
 });
+
+/** Invoicing from other modules and verticals (recurring contract billing, services, rentals…). */
+export interface SalesInvoiceRequest {
+  customerId: string;
+  docDate: string;
+  /** defaults to the company's first branch */
+  branchId?: string | null;
+  warehouseId?: string | null;
+  paymentMethod?: 'cash' | 'transfer' | 'check' | 'card' | 'credit' | 'other';
+  paymentTermsDays?: number;
+  notes?: string | null;
+  lines: Array<{ productId?: string | null; description?: string | null; qty: string; unitPrice?: string | null; taxIds?: string[] | null }>;
+  /** issue right away (number, receivable, electronic document) or leave as draft for review */
+  issue: boolean;
+}
+export interface SalesInvoiceResult { id: string; number: string | null; status: string; subtotal: string; taxTotal: string; total: string }
+export interface SalesPort { createInvoice(input: SalesInvoiceRequest): Promise<SalesInvoiceResult> }
+export const SalesPortToken = definePort<SalesPort>('sales.SalesPort');

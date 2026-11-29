@@ -51,4 +51,6 @@ export { WebhookSender, signPayload } from './integrations/webhooks.service.js';
 // commercial documents (Phase 2+)
 export { calculateLine, summarizeLines, type LineInput, type LineResult, type LineTaxInput, type DocumentTotals } from './documents/line-math.js';
 export { MailService, type MailMessage } from './metadata/mail.service.js';
+export { PdfService } from './metadata/pdf.service.js';
+export { SpreadsheetService, type SheetSpec, type SheetColumn } from './metadata/spreadsheet.service.js';
 export { SecretBox } from './platform/secrets.js';

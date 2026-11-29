@@ -31,6 +31,7 @@ export interface PaymentInput {
   amount: string;
   currency?: string;
   notes?: string | null;
+  bankAccountId?: string | null;
   allocations: Array<{ invoiceId: string; amount: string }>;
 }
 
@@ -189,7 +190,12 @@ export class PayablesService implements OnModuleInit {
         invoiceId: id, number, supplierId: inv.supplierId, supplierNumber: inv.supplierNumber, docDate: inv.docDate, dueDate: inv.dueDate,
         currency: inv.currency, exchangeRate: dec(inv.exchangeRate).toString(), subtotal: dec(inv.subtotal).toString(), taxTotal: dec(inv.taxTotal).toString(), total: dec(inv.total).toString(),
         taxes: inv.taxes.map((t) => ({ taxId: t.taxId, code: t.code, rate: dec(t.rate).toString(), base: dec(t.base).toString(), amount: dec(t.amount).toString() })),
-        lines: inv.lines.map((l) => ({ productId: l.productId, receiptLineId: l.receiptLineId, subtotal: dec(l.subtotal).toString() })),
+        lines: inv.lines.map((l) => {
+          const rl = receiptLines.find((x) => x.id === l.receiptLineId);
+          return { productId: l.productId, receiptLineId: l.receiptLineId, subtotal: dec(l.subtotal).toString(), receivedCost: rl ? dec(rl.unitCost).times(l.qty).toDecimalPlaces(6).toString() : null };
+        }),
+        branchId: inv.branchId, withholdingTotal: dec(inv.withholdingTotal).toString(), balance: dec(inv.total).minus(inv.withholdingTotal).toString(),
+        withholdings: inv.withholdings.map((w) => ({ taxId: w.taxId, code: w.code, kind: w.kind, base: dec(w.base).toString(), amount: dec(w.amount).toString() })),
       },
     });
     if (withholdingNumber) {
@@ -263,7 +269,7 @@ export class PayablesService implements OnModuleInit {
     const number = await this.c.nextNumber(PURCHASING_ENTITIES.payment);
     await this.db.q.insert(payment).values({
       id, companyId: this.db.companyId, number, supplierId: input.supplierId, docDate: input.docDate, method: input.method, reference: input.reference ?? null,
-      currency, amount: input.amount, allocated: '0', unallocated: input.amount, notes: input.notes ?? null, postedBy: this.db.ctx.userId,
+      currency, amount: input.amount, allocated: '0', unallocated: input.amount, bankAccountId: input.bankAccountId ?? null, notes: input.notes ?? null, postedBy: this.db.ctx.userId,
       createdBy: this.db.ctx.userId, updatedBy: this.db.ctx.userId,
     });
     await this.allocate(id, input.allocations, input.docDate);
@@ -271,7 +277,7 @@ export class PayablesService implements OnModuleInit {
     await this.events.publish(SupplierPaymentPosted, {
       aggregateId: id,
       payload: { paymentId: id, number, supplierId: input.supplierId, docDate: input.docDate, method: input.method, amount: dec(input.amount).toString(), currency,
-        allocations: input.allocations.map((a) => ({ invoiceId: a.invoiceId, amount: dec(a.amount).toString() })), unallocated: dec(p.unallocated).toString() },
+        allocations: input.allocations.map((a) => ({ invoiceId: a.invoiceId, amount: dec(a.amount).toString() })), unallocated: dec(p.unallocated).toString(), bankAccountId: input.bankAccountId ?? null },
     });
     return p;
   }

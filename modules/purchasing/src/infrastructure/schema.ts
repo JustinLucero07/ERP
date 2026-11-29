@@ -82,7 +82,7 @@ export const invoiceTax = pur.table('supplier_invoice_tax', {
 export const payment = pur.table('supplier_payment', {
   id: uuid('id').primaryKey(), companyId: uuid('company_id').notNull(), number: text('number').notNull(), supplierId: uuid('supplier_id').notNull(),
   docDate: d('doc_date').notNull(), method: text('method').$type<'cash' | 'transfer' | 'check' | 'card' | 'other'>().notNull(), reference: text('reference'),
-  currency: text('currency').notNull(), amount: num('amount').notNull(), allocated: num('allocated').notNull(), unallocated: num('unallocated').notNull(),
+  currency: text('currency').notNull(), amount: num('amount').notNull(), allocated: num('allocated').notNull(), unallocated: num('unallocated').notNull(), bankAccountId: uuid('bank_account_id'),
   status: text('status').$type<'posted' | 'voided'>().notNull().default('posted'), notes: text('notes'), ...posting, ...tracking,
 });
 export const allocation = pur.table('payment_allocation', {

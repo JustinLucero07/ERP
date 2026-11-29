@@ -39,7 +39,36 @@
     "receipts": "Recepciones",
     "supplierInvoices": "Facturas de proveedor",
     "supplierPayments": "Pagos",
-    "payables": "Cuentas por pagar"
+    "payables": "Cuentas por pagar",
+    "sales": "Ventas",
+    "quotations": "Cotizaciones",
+    "salesOrders": "Pedidos",
+    "deliveries": "Despachos",
+    "salesInvoices": "Facturas",
+    "creditNotes": "Notas de crédito",
+    "collections": "Cobros",
+    "receivables": "Cuentas por cobrar",
+    "priceLists": "Listas de precios",
+    "einvoicing": "Facturación electrónica",
+    "edocuments": "Comprobantes SRI",
+    "einvoicingSettings": "Firma y parámetros",
+    "accounting": "Contabilidad",
+    "journalEntries": "Asientos",
+    "financialReports": "Reportes contables",
+    "chartOfAccounts": "Plan de cuentas",
+    "postingMatrix": "Matriz contable",
+    "costCenters": "Centros de costo",
+    "periods": "Períodos y cierre",
+    "banking": "Bancos y cajas",
+    "bankAccounts": "Cuentas y cajas",
+    "bankMovements": "Movimientos",
+    "reconciliation": "Conciliación",
+    "payroll": "Nómina",
+    "payrollRuns": "Roles de pago",
+    "employees": "Empleados",
+    "leaves": "Vacaciones y permisos",
+    "settlements": "Liquidaciones",
+    "payrollConcepts": "Conceptos y fórmulas"
   },
   "partyRole": {
     "customer": "Cliente",
@@ -97,7 +126,11 @@
     "core": "Núcleo",
     "loc-ec": "Localización Ecuador",
     "inventory": "Inventario",
-    "purchasing": "Compras"
+    "purchasing": "Compras",
+    "sales": "Ventas",
+    "accounting": "Contabilidad",
+    "banking": "Bancos y cajas",
+    "payroll": "Nómina y talento humano"
   },
   "errors": {
     "INVALID_CREDENTIALS": "Correo o contraseña incorrectos.",
@@ -145,7 +178,21 @@
     "core_tax": "Impuestos",
     "inventory_product": "Productos",
     "purchasing_order": "Órdenes de compra",
-    "purchasing_invoice": "Facturas de proveedor"
+    "purchasing_invoice": "Facturas de proveedor",
+    "sales_quotation": "Cotizaciones",
+    "sales_order": "Pedidos de venta",
+    "sales_delivery": "Despachos",
+    "sales_invoice": "Facturas de venta",
+    "sales_credit_note": "Notas de crédito",
+    "sales_collection": "Cobros",
+    "ec_edocument": "Comprobantes electrónicos",
+    "purchasing_withholding": "Retenciones",
+    "accounting_entry": "Asientos contables",
+    "accounting_account": "Cuentas contables",
+    "banking_movement": "Movimientos bancarios",
+    "payroll_employee": "Empleados",
+    "payroll_run": "Roles de pago",
+    "payroll_payslip": "Roles de pago individuales"
   },
   "docStatus": {
     "draft": "Borrador",
@@ -158,7 +205,15 @@
     "cancelled": "Anulada",
     "partially_received": "Recibida parcialmente",
     "received": "Recibida",
-    "closed": "Cerrada"
+    "closed": "Cerrada",
+    "issued": "Emitida",
+    "confirmed": "Confirmado",
+    "sent": "Enviada",
+    "accepted": "Aceptada",
+    "converted": "Convertida",
+    "partially_delivered": "Despachado parcial",
+    "delivered": "Despachado",
+    "invoiced": "Facturado"
   },
   "productType": {
     "stockable": "Inventariable",
@@ -184,7 +239,9 @@
     "transfer": "Transferencia",
     "check": "Cheque",
     "card": "Tarjeta",
-    "other": "Otro"
+    "other": "Otro",
+    "credit": "Crédito",
+    "withholding": "Retención del cliente"
   },
   "moveReason": {
     "receipt": "Compra",

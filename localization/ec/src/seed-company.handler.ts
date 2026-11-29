@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { CompanyCreated, FinanceService } from '@erp/core';
 import type { DomainEvent, EventHandler, EventPayload } from '@erp/module-sdk';
+import { EdocumentsService } from './application/edocuments.service.js';
 
 type Payload = EventPayload<typeof CompanyCreated>;
 
@@ -41,7 +42,7 @@ const EC_WITHHOLDINGS: Array<{ code: string; name: string; kind: 'withholding_in
  */
 @Injectable()
 export class SeedEcuadorCompanyHandler implements EventHandler<Payload> {
-  constructor(private readonly finance: FinanceService) {}
+  constructor(private readonly finance: FinanceService, private readonly edocs: EdocumentsService) {}
 
   async handle(event: DomainEvent<Payload>): Promise<void> {
     if (event.payload.localizationCode !== 'ec') return;
@@ -58,5 +59,6 @@ export class SeedEcuadorCompanyHandler implements EventHandler<Payload> {
         locData: { sri: { codigo: w.kind === 'withholding_vat' ? '2' : '1', codigoRetencion: w.sriCode } },
       });
     }
+    await this.edocs.ensureRideTemplate({ sameTransaction: true });
   }
 }

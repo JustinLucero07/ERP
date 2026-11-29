@@ -55,7 +55,7 @@ const InvoicesQuery = z.object({ status: z.string().optional(), supplierId: z.uu
 const allocations = z.array(z.object({ invoiceId: z.uuid(), amount: money })).max(200);
 const PaymentBody = z.object({
   supplierId: z.uuid(), docDate: date, method: z.enum(['cash', 'transfer', 'check', 'card', 'other']), reference: z.string().max(100).nullable().optional(),
-  amount: money, currency: z.string().length(3).optional(), notes: z.string().max(1000).nullable().optional(), allocations,
+  amount: money, currency: z.string().length(3).optional(), notes: z.string().max(1000).nullable().optional(), bankAccountId: z.uuid().nullable().optional(), allocations,
 });
 const AgingQuery = z.object({ asOf: date.optional() });
 const ProfileBody = z.object({ paymentTermsDays: z.number().int().min(0).max(365), currency: z.string().length(3).nullable().optional(), notes: z.string().max(1000).nullable().optional() });

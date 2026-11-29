@@ -28,7 +28,14 @@ export const SupplierInvoicePosted = defineEvent({
     invoiceId: z.uuid(), number: z.string(), supplierId: z.uuid(), supplierNumber: z.string(), docDate: z.string(), dueDate: z.string(),
     currency: z.string(), exchangeRate: z.string(), subtotal: z.string(), taxTotal: z.string(), total: z.string(),
     taxes: z.array(z.object({ taxId: z.uuid(), code: z.string(), rate: z.string(), base: z.string(), amount: z.string() })),
-    lines: z.array(z.object({ productId: z.uuid().nullable(), receiptLineId: z.uuid().nullable(), subtotal: z.string() })),
+    lines: z.array(z.object({ productId: z.uuid().nullable(), receiptLineId: z.uuid().nullable(), subtotal: z.string(),
+      /** value (base currency) at which the matched receipt entered the stock; null when not received */
+      receivedCost: z.string().nullable().optional() })),
+    branchId: z.uuid().optional(),
+    withholdingTotal: z.string().optional(),
+    /** amount owed to the supplier (total − withholdings) */
+    balance: z.string().optional(),
+    withholdings: z.array(z.object({ taxId: z.uuid(), code: z.string(), kind: z.string(), base: z.string(), amount: z.string() })).optional(),
   }),
 });
 
@@ -42,6 +49,8 @@ export const SupplierPaymentPosted = defineEvent({
   schema: z.object({
     paymentId: z.uuid(), number: z.string(), supplierId: z.uuid(), docDate: z.string(), method: z.string(), amount: z.string(), currency: z.string(),
     allocations: z.array(z.object({ invoiceId: z.uuid(), amount: z.string() })), unallocated: z.string(),
+    /** cash box or bank account the money came from (banking module); null = by payment method */
+    bankAccountId: z.uuid().nullable().optional(),
   }),
 });
 

@@ -13,6 +13,7 @@ export interface CollectionInput {
   reference?: string | null;
   amount: string;
   notes?: string | null;
+  bankAccountId?: string | null;
   allocations: Array<{ invoiceId: string; amount: string }>;
 }
 
@@ -99,12 +100,12 @@ export class ReceivablesService implements OnModuleInit {
     const currency = (await this.c.company()).baseCurrency;
     await this.db.q.insert(collection).values({
       id, companyId: this.db.companyId, number, customerId: input.customerId, docDate: input.docDate, method: input.method, reference: input.reference ?? null, currency,
-      amount: input.amount, allocated: '0', unallocated: input.amount, notes: input.notes ?? null, postedBy: this.db.ctx.userId, createdBy: this.db.ctx.userId, updatedBy: this.db.ctx.userId,
+      amount: input.amount, allocated: '0', unallocated: input.amount, bankAccountId: input.bankAccountId ?? null, notes: input.notes ?? null, postedBy: this.db.ctx.userId, createdBy: this.db.ctx.userId, updatedBy: this.db.ctx.userId,
     });
     await this.allocate(id, input.allocations, input.docDate);
     const col = await this.get(id);
     await this.events.publish(CollectionPosted, { aggregateId: id, payload: { collectionId: id, number, customerId: input.customerId, docDate: input.docDate, method: input.method,
-      amount: dec(input.amount).toString(), currency, allocations: input.allocations.map((a) => ({ invoiceId: a.invoiceId, amount: dec(a.amount).toString() })), unallocated: dec(col.unallocated).toString() } });
+      amount: dec(input.amount).toString(), currency, allocations: input.allocations.map((a) => ({ invoiceId: a.invoiceId, amount: dec(a.amount).toString() })), unallocated: dec(col.unallocated).toString(), bankAccountId: input.bankAccountId ?? null } });
     return col;
   }
 

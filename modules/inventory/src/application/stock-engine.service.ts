@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { and, asc, eq, gt, inArray, isNull, sql } from 'drizzle-orm';
 import { coreTables, DbService, EventBus } from '@erp/core';
 import { Decimal, dec, DomainError, newId } from '@erp/kernel';
-import { type PostedMove, type PostMovesInput, StockBelowMinimum, type StockMoveRequest, StockMovementPosted } from '../contracts/index.js';
+import { type LotMove, type PostedMove, type PostMovesInput, type SourceMove, type StockLevel, StockBelowMinimum, type StockMoveRequest, StockMovementPosted } from '../contracts/index.js';
 import { applyIn, applyOutAverage, applyOutFifo, type Layer, type Valuation } from '../domain/costing.js';
 import { costLayer, kitComponent, lot, product, productUom, productWarehouse, stockBalance, stockMove, valuation } from '../infrastructure/schema.js';
 import { InventorySettingsService } from './settings.service.js';
@@ -42,7 +42,7 @@ export class StockEngine {
   }
 
   /** Inverse of every (not yet reversed) move of a source document, at the original unit cost. */
-  async reverseSource(sourceEntity: string, sourceId: string, date: string, reason: PostMovesInput['reason']): Promise<PostedMove[]> {
+  async reverseSource(sourceEntity: string, sourceId: string, date: string, reason: PostMovesInput['reason'], detail?: string | null): Promise<PostedMove[]> {
     const originals = await this.db.q.select().from(stockMove)
       .where(and(eq(stockMove.sourceEntity, sourceEntity), eq(stockMove.sourceId, sourceId), isNull(stockMove.reversalOf)))
       .orderBy(asc(stockMove.id));
@@ -53,7 +53,7 @@ export class StockEngine {
     const posted: PostedMove[] = [];
     // reverse outgoing moves first so stock is available for reversing incoming ones in the same document
     const pending = originals.filter((o) => !done.has(o.id)).sort((a, b) => Number(dec(a.qty).isPositive()) - Number(dec(b.qty).isPositive()));
-    const input: PostMovesInput = { date, reason, sourceEntity, sourceId, moves: [] };
+    const input: PostMovesInput = { date, reason, sourceEntity, sourceId, detail: detail ?? null, moves: [] };
     for (const o of pending) {
       const [p] = await this.db.q.select().from(product).where(eq(product.id, o.productId));
       const qty = dec(o.qty).negated();
@@ -65,6 +65,38 @@ export class StockEngine {
     }
     if (posted.length) await this.publish(input, posted, false);
     return posted;
+  }
+
+  async sourceMoves(sourceEntity: string, sourceId: string): Promise<SourceMove[]> {
+    const rows = await this.db.q.select({ m: stockMove, lotCode: lot.code, lotExpiry: lot.expiryDate, isSerial: lot.isSerial }).from(stockMove)
+      .leftJoin(lot, eq(lot.id, stockMove.lotId))
+      .where(and(eq(stockMove.sourceEntity, sourceEntity), eq(stockMove.sourceId, sourceId), isNull(stockMove.reversalOf))).orderBy(asc(stockMove.id));
+    if (!rows.length) return [];
+    const reversed = new Set((await this.db.q.select({ id: stockMove.reversalOf }).from(stockMove)
+      .where(inArray(stockMove.reversalOf, rows.map((r) => r.m.id)))).map((r) => r.id));
+    return rows.filter((r) => !reversed.has(r.m.id)).map((r) => ({
+      id: r.m.id, productId: r.m.productId, warehouseId: r.m.warehouseId, lotId: r.m.lotId, qty: r.m.qty, unitCost: r.m.unitCost, totalCost: r.m.totalCost,
+      sourceLineId: r.m.sourceLineId, lotCode: r.lotCode ?? null, lotExpiry: r.lotExpiry ?? null, isSerial: r.isSerial ?? false,
+    }));
+  }
+
+  async stockOf(productIds: string[], warehouseId?: string | null): Promise<StockLevel[]> {
+    if (!productIds.length) return [];
+    const conds = [eq(stockBalance.companyId, this.db.companyId), inArray(stockBalance.productId, productIds)];
+    if (warehouseId) conds.push(eq(stockBalance.warehouseId, warehouseId));
+    const rows = await this.db.q.select({ productId: stockBalance.productId, warehouseId: stockBalance.warehouseId, qty: sql<string>`sum(${stockBalance.qty})` })
+      .from(stockBalance).where(and(...conds)).groupBy(stockBalance.productId, stockBalance.warehouseId);
+    return rows.map((r) => ({ productId: r.productId, warehouseId: r.warehouseId, qty: dec(r.qty).toString() }));
+  }
+
+  async lotMoves(productId: string, lotCode: string): Promise<LotMove[]> {
+    const rows = await this.db.q.select({ m: stockMove, code: lot.code }).from(stockMove).innerJoin(lot, eq(lot.id, stockMove.lotId))
+      .where(and(eq(stockMove.companyId, this.db.companyId), eq(stockMove.productId, productId), eq(lot.code, lotCode))).orderBy(asc(stockMove.moveDate), asc(stockMove.id));
+    const reversed = new Set(rows.map((r) => r.m.reversalOf).filter((x): x is string => Boolean(x)));
+    return rows.filter((r) => !r.m.reversalOf).map((r) => ({
+      moveId: r.m.id, date: r.m.moveDate, productId: r.m.productId, warehouseId: r.m.warehouseId, lotCode: r.code, qty: r.m.qty, unitCost: r.m.unitCost, reason: r.m.reason,
+      sourceEntity: r.m.sourceEntity, sourceId: r.m.sourceId, sourceNumber: r.m.sourceNumber, reversed: reversed.has(r.m.id),
+    }));
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -279,7 +311,7 @@ export class StockEngine {
     await this.events.publish(StockMovementPosted, {
       aggregateId: input.sourceId,
       payload: {
-        sourceEntity: input.sourceEntity, sourceId: input.sourceId, sourceNumber: input.sourceNumber ?? null, date: input.date, reason: input.reason,
+        sourceEntity: input.sourceEntity, sourceId: input.sourceId, sourceNumber: input.sourceNumber ?? null, date: input.date, reason: input.reason, detail: input.detail ?? null,
         moves: posted.map((p) => ({ moveId: p.id, productId: p.productId, warehouseId: p.warehouseId, qty: p.qty, unitCost: p.unitCost, totalCost: p.totalCost, affectsValuation: !internal })),
         totalCost: total.toString(),
       },

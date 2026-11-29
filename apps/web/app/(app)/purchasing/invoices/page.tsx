@@ -5,6 +5,8 @@ import { useSearchParams } from 'next/navigation';
 import { Fragment, Suspense, useState } from 'react';
 import { VoidButton } from '@/components/doc-sheet';
 import { DocStatus } from '@/components/doc-status';
+import { EdocPanel } from '@/components/edoc-panel';
+import { EntriesPanel } from '@/components/entries-panel';
 import { emptyPurchaseLine, type PurchaseLine, PurchaseLinesEditor, toApiPurchaseLine } from '@/components/purchase-lines';
 import { Button } from '@/components/ui/button';
 import { Checkbox, Field, Input, Select } from '@/components/ui/field';
@@ -14,7 +16,7 @@ import { DataTable } from '@/components/ui/table';
 import { useToast } from '@/components/ui/toast';
 import { ApiError, get, post, put } from '@/lib/api';
 import { fmtMoney } from '@/lib/format';
-import { today } from '@/lib/inventory';
+import { type TaxOption, today } from '@/lib/inventory';
 import { useSuppliers } from '@/lib/purchasing';
 import { useSession } from '@/lib/session';
 import type { Branch } from '@/lib/types';
@@ -24,7 +26,8 @@ import { formatDate } from '@/lib/utils';
 interface Row { id: string; number: string | null; supplierNumber: string; docDate: string; dueDate: string; status: string; total: string; balance: string; paymentStatus: string; supplierName: string }
 interface Invoice { id: string; number: string | null; supplierId: string; supplierName: string; branchId: string; supplierNumber: string; authorization: string | null; docDate: string; dueDate: string; status: string; subtotal: string; taxTotal: string; total: string; balance: string; paymentStatus: string; voidReason: string | null;
   lines: Array<{ productId: string | null; description: string; uomId: string | null; qty: string; unitPrice: string; discountPct: string; taxId: string | null; receiptLineId: string | null; orderLineId: string | null; subtotal: string }>;
-  taxes: Array<{ code: string; base: string; amount: string }>; payments: Array<{ number: string; docDate: string; amount: string; voided: string | null }> }
+  taxes: Array<{ code: string; base: string; amount: string }>; withholdingNumber: string | null; withholdingTotal: string;
+  withholdings: Array<{ taxId: string; code: string; kind: string; rate: string; base: string; amount: string }>; payments: Array<{ number: string; docDate: string; amount: string; voided: string | null }> }
 
 function InvoicesPage() {
   const { can } = useSession();
@@ -63,6 +66,9 @@ function InvoiceSheet({ id, onClose, onSaved }: { id: string | null; onClose(): 
   const doc = useQuery({ queryKey: ['invoice', id], queryFn: () => get<Invoice>(`/purchasing/invoices/${id}`), enabled: !!id });
   const [h, setH] = useState({ supplierId: '', branchId: '', supplierNumber: '', authorization: '', docDate: today(), dueDate: '' });
   const [lines, setLines] = useState<PurchaseLine[]>([{ ...emptyPurchaseLine() }]);
+  const [wh, setWh] = useState<Array<{ taxId: string; base: string }>>([]);
+  const whTaxes = useQuery({ queryKey: ['taxes', 'withholding'], staleTime: 300_000,
+    queryFn: async () => (await get<TaxOption[]>('/taxes', { active: true })).filter((t) => t.kind === 'withholding_income' || t.kind === 'withholding_vat') });
   const [picked, setPicked] = useState<string[]>([]);
   const [loaded, setLoaded] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -73,13 +79,15 @@ function InvoiceSheet({ id, onClose, onSaved }: { id: string | null; onClose(): 
     setH({ supplierId: d.supplierId, branchId: d.branchId, supplierNumber: d.supplierNumber, authorization: d.authorization ?? '', docDate: d.docDate, dueDate: d.dueDate });
     setLines(d.lines.map((l) => ({ productId: l.productId ?? '', label: l.description, description: l.description, uomId: l.uomId ?? '', uoms: l.uomId ? [{ uomId: l.uomId, code: '' }] : [],
       qty: String(Number(l.qty)), unitPrice: String(Number(l.unitPrice)), discountPct: Number(l.discountPct) ? String(Number(l.discountPct)) : '', taxId: l.taxId ?? '', receiptLineId: l.receiptLineId, orderLineId: l.orderLineId })));
+    setWh(d.withholdings.map((w) => ({ taxId: w.taxId, base: '' })));
     setLoaded(`${d.id}:${d.status}:${d.total}`);
   }
   if (!h.branchId && branches.data?.length) setH({ ...h, branchId: branches.data[0]!.id });
   const draft = !d || d.status === 'draft';
   const refresh = async () => { await qc.invalidateQueries({ queryKey: ['invoices'] }); await qc.invalidateQueries({ queryKey: ['invoice', id] }); };
   const run = async (fn: () => Promise<unknown>) => { setError(null); try { await fn(); await refresh(); } catch (e) { setError(e instanceof ApiError ? errorText(e) : 'Error inesperado'); } };
-  const body = () => ({ ...h, authorization: h.authorization || null, dueDate: h.dueDate || null, lines: lines.filter((l) => l.productId || l.description).map(toApiPurchaseLine) });
+  const body = () => ({ ...h, authorization: h.authorization || null, dueDate: h.dueDate || null, lines: lines.filter((l) => l.productId || l.description).map(toApiPurchaseLine),
+    withholdings: wh.filter((w) => w.taxId).map((w) => ({ taxId: w.taxId, base: w.base || null })) });
   const fromReceipts = () => run(async () => {
     const r = await post<Invoice>('/purchasing/invoices/from-receipts', { receiptIds: picked, supplierNumber: h.supplierNumber, docDate: h.docDate, authorization: h.authorization || null });
     toast('Factura preparada desde las recepciones: revise precios y contabilice');
@@ -101,6 +109,7 @@ function InvoiceSheet({ id, onClose, onSaved }: { id: string | null; onClose(): 
         : d?.status === 'posted' && can('purchasing.invoice.post') ? <VoidButton onVoid={(reason) => run(() => post(`/purchasing/invoices/${id}/void`, { reason }))} /> : undefined}>
       {error && <div className="mb-3"><Alert>{error}</Alert></div>}
       {warnings.length > 0 && <div className="mb-3"><Alert tone="warn">{warnings.join(' · ')}</Alert></div>}
+      {d?.withholdingNumber && <EdocPanel sourceId={d.id} />}
       {d && <div className="mb-3 flex gap-2"><DocStatus status={d.status} />{d.status === 'posted' && <DocStatus status={d.paymentStatus} />}</div>}
       <fieldset disabled={!draft} className="flex flex-col gap-4">
         <div className="grid grid-cols-4 gap-3">
@@ -122,7 +131,24 @@ function InvoiceSheet({ id, onClose, onSaved }: { id: string | null; onClose(): 
             <Button size="sm" className="mt-2" disabled={!picked.length || !h.supplierNumber} onClick={fromReceipts}>Preparar factura con lo recibido</Button>
           </div>
         )}
-        {draft ? <PurchaseLinesEditor lines={lines} onChange={setLines} freeText /> : (
+        {draft && <PurchaseLinesEditor lines={lines} onChange={setLines} freeText />}
+        {draft && (whTaxes.data?.length ?? 0) > 0 && (
+          <div className="rounded-md border border-line p-3">
+            <p className="mb-1 text-sm font-medium">Retenciones que aplica la empresa</p>
+            <p className="mb-2 text-sm text-ink-soft">Reducen lo que se paga al proveedor y generan el comprobante de retención. Base vacía = subtotal (renta) o IVA de la factura (retención de IVA).</p>
+            {wh.map((w, i) => (
+              <div key={i} className="mb-2 grid grid-cols-[1fr_9rem_auto] gap-2">
+                <Select aria-label="Retención" value={w.taxId} onChange={(e) => setWh(wh.map((x, j) => (j === i ? { ...x, taxId: e.target.value } : x)))}>
+                  <option value="">Seleccione…</option>{whTaxes.data!.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+                </Select>
+                <Input aria-label="Base" placeholder="Base (opcional)" className="num" value={w.base} onChange={(e) => setWh(wh.map((x, j) => (j === i ? { ...x, base: e.target.value.replace(',', '.') } : x)))} />
+                <Button size="sm" variant="ghost" onClick={() => setWh(wh.filter((_, j) => j !== i))}>Quitar</Button>
+              </div>
+            ))}
+            <Button size="sm" variant="ghost" onClick={() => setWh([...wh, { taxId: '', base: '' }])}>Agregar retención</Button>
+          </div>
+        )}
+        {!draft && (
           <>
             <DataTable rows={d!.lines.map((l, i) => ({ ...l, id: String(i) }))} columns={[
               { key: 'd', header: 'Descripción', cell: (l) => l.description },
@@ -134,11 +160,14 @@ function InvoiceSheet({ id, onClose, onSaved }: { id: string | null; onClose(): 
               <dt className="text-ink-soft">Subtotal</dt><dd>{fmtMoney(d!.subtotal)}</dd>
               {d!.taxes.map((t) => <Fragment key={t.code}><dt className="text-ink-soft">{t.code} sobre {fmtMoney(t.base)}</dt><dd>{fmtMoney(t.amount)}</dd></Fragment>)}
               <dt className="font-semibold">Total</dt><dd className="font-semibold">{fmtMoney(d!.total)}</dd>
+              {d!.withholdings.map((w) => <Fragment key={w.taxId}><dt className="text-ink-soft">Retención {w.code} ({Number(w.rate)} % de {fmtMoney(w.base)})</dt><dd>−{fmtMoney(w.amount)}</dd></Fragment>)}
+              {d!.withholdingNumber && <><dt className="text-ink-soft">Comprobante de retención</dt><dd className="num">{d!.withholdingNumber}</dd></>}
               <dt className="text-ink-soft">Saldo por pagar</dt><dd>{fmtMoney(d!.balance)}</dd>
             </dl>
           </>
         )}
       </fieldset>
+      {d && d.status !== 'draft' && <EntriesPanel sourceId={d.id} />}
     </Sheet>
   );
 }

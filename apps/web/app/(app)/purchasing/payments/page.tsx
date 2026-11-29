@@ -15,6 +15,8 @@ import { ApiError, get, post } from '@/lib/api';
 import { fmtMoney } from '@/lib/format';
 import { today } from '@/lib/inventory';
 import { useSuppliers } from '@/lib/purchasing';
+import { useBankAccounts } from '@/lib/accounting';
+import { EntriesPanel } from '@/components/entries-panel';
 import { useSession } from '@/lib/session';
 import { useErrorText } from '@/lib/use-error-text';
 import { formatDate } from '@/lib/utils';
@@ -33,7 +35,8 @@ export default function PaymentsPage() {
   const q = useQuery({ queryKey: ['payments'], queryFn: () => get<Row[]>('/purchasing/payments') });
   const [open, setOpen] = useState(false);
   const [sel, setSel] = useState<Row | null>(null);
-  const [h, setH] = useState({ supplierId: '', docDate: today(), method: 'transfer', reference: '', amount: '' });
+  const [h, setH] = useState({ supplierId: '', docDate: today(), method: 'transfer', reference: '', amount: '', bankAccountId: '' });
+  const banks = useBankAccounts();
   const [alloc, setAlloc] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const items = useQuery({ queryKey: ['open-items', h.supplierId], queryFn: () => get<OpenItems>(`/purchasing/suppliers/${h.supplierId}/open-items`), enabled: !!h.supplierId });
@@ -42,7 +45,7 @@ export default function PaymentsPage() {
   const create = async () => {
     setError(null);
     try {
-      await post('/purchasing/payments', { ...h, reference: h.reference || null, allocations: Object.entries(alloc).filter(([, v]) => Number(v) > 0).map(([invoiceId, amount]) => ({ invoiceId, amount })) });
+      await post('/purchasing/payments', { ...h, reference: h.reference || null, bankAccountId: h.bankAccountId || null, allocations: Object.entries(alloc).filter(([, v]) => Number(v) > 0).map(([invoiceId, amount]) => ({ invoiceId, amount })) });
       await refresh();
       toast(Number(h.amount) > allocated ? `Pago registrado; ${fmtMoney(Number(h.amount) - allocated)} queda como anticipo` : 'Pago registrado');
       setOpen(false); setAlloc({});
@@ -77,6 +80,7 @@ export default function PaymentsPage() {
             <Field label="Fecha">{(p) => <Input {...p} type="date" value={h.docDate} onChange={(e) => setH({ ...h, docDate: e.target.value })} />}</Field>
             <Field label="Forma de pago">{(p) => <Select {...p} value={h.method} onChange={(e) => setH({ ...h, method: e.target.value })}>{METHODS.map((m) => <option key={m} value={m}>{t(m)}</option>)}</Select>}</Field>
             <Field label="Referencia">{(p) => <Input {...p} value={h.reference} onChange={(e) => setH({ ...h, reference: e.target.value })} />}</Field>
+            {(banks.data?.length ?? 0) > 0 && <Field label="Sale de" className="col-span-2">{(p) => <Select {...p} value={h.bankAccountId} onChange={(e) => setH({ ...h, bankAccountId: e.target.value })}><option value="">Según forma de pago</option>{banks.data!.filter((b) => b.isActive).map((b) => <option key={b.id} value={b.id}>{b.kind === 'cash' ? 'Caja' : 'Banco'} · {b.name}</option>)}</Select>}</Field>}
             <Field label="Monto pagado">{(p) => <Input {...p} className="num" value={h.amount} onChange={(e) => setH({ ...h, amount: e.target.value.replace(',', '.') })} />}</Field>
           </div>
           {h.supplierId && (
@@ -118,6 +122,7 @@ function PaymentSheet({ row, onClose, onChanged }: { row: Row; onClose(): void; 
           { key: 'm', header: 'Monto', cell: (a) => fmtMoney(a.amount), align: 'right' }, { key: 'v', header: '', cell: (a) => (a.voidedAt ? <DocStatus status="voided" /> : null) },
         ]} />
       </Section>
+      <EntriesPanel sourceId={row.id} />
       {p.data?.status === 'posted' && Number(p.data.unallocated) > 0 && (
         <div className="mt-4"><Section title={`Aplicar anticipo disponible (${fmtMoney(p.data.unallocated)})`}>
           {!items.data?.invoices.length ? <p className="text-ink-soft">Sin facturas pendientes de este proveedor.</p> : <>

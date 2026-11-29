@@ -6,7 +6,7 @@ import { get } from '@/lib/api';
 import { cn } from '@/lib/utils';
 
 export interface ProductOption { id: string; code: string; name: string; type: string; baseUomId: string; baseUom: string; tracking: string; lastPurchaseCost: string | null }
-interface ProductDetail { id: string; uoms: Array<{ uomId: string; code: string; factor: string; isPurchaseDefault: boolean }>; baseUomId: string; purchaseTaxId: string | null; lastPurchaseCost: string | null; trackExpiry: boolean; tracking: string }
+interface ProductDetail { id: string; uoms: Array<{ uomId: string; code: string; factor: string; isPurchaseDefault: boolean }>; baseUomId: string; purchaseTaxId: string | null; saleTaxId?: string | null; salePrice?: string | null; lastPurchaseCost: string | null; trackExpiry: boolean; tracking: string }
 
 /** Search-as-you-type product selector (code, name or barcode). */
 export function ProductPicker({ value, label, onSelect, types, ariaLabel }: {

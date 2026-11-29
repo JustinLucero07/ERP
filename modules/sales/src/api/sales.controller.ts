@@ -43,7 +43,7 @@ const CreditNoteBody = z.object({ invoiceId: z.uuid(), docDate: date, reason: z.
   lines: z.array(z.object({ invoiceLineId: z.uuid(), qty, unitPrice: price.nullable().optional() })).min(1).max(500) });
 const allocations = z.array(z.object({ invoiceId: z.uuid(), amount: num(2) })).max(200);
 const CollectionBody = z.object({ customerId: z.uuid(), docDate: date, method: z.enum(['cash', 'transfer', 'check', 'card', 'withholding', 'other']), reference: z.string().max(100).nullable().optional(),
-  amount: num(2), notes: z.string().max(1000).nullable().optional(), allocations });
+  amount: num(2), notes: z.string().max(1000).nullable().optional(), bankAccountId: z.uuid().nullable().optional(), allocations });
 const ProfileBody = z.object({ paymentTermsDays: z.number().int().min(0).max(365), creditLimit: num(2, false).nullable().optional(), priceListId: z.uuid().nullable().optional(), notes: z.string().max(1000).nullable().optional() });
 const PriceListBody = z.object({ code: z.string().trim().min(1).max(30), name: z.string().trim().min(1).max(100), currency: z.string().length(3).optional(), isDefault: z.boolean().optional(), isActive: z.boolean().optional(),
   items: z.array(z.object({ productId: z.uuid(), uomId: z.uuid(), minQty: qty.optional(), price })).max(5000) });

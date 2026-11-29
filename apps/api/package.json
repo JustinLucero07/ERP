@@ -20,11 +20,14 @@
     "sri:simulator": "node --enable-source-maps dist/cli/sri-simulator.js"
   },
   "dependencies": {
+    "@erp/accounting": "workspace:^",
+    "@erp/banking": "workspace:^",
     "@erp/core": "workspace:*",
     "@erp/inventory": "workspace:^",
     "@erp/kernel": "workspace:*",
     "@erp/localization-ec": "workspace:*",
     "@erp/module-sdk": "workspace:*",
+    "@erp/payroll": "workspace:^",
     "@erp/purchasing": "workspace:^",
     "@erp/sales": "workspace:^",
     "@nestjs/common": "^12.6.3",

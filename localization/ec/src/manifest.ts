@@ -2,6 +2,10 @@ import { fileURLToPath } from 'node:url';
 import { Module } from '@nestjs/common';
 import { CoreModule, TaxIdValidatorPort } from '@erp/core';
 import { defineModule } from '@erp/module-sdk';
+import { ChartOfAccountsTemplatePort } from '@erp/accounting/contracts';
+import { EcChartOfAccounts } from './accounting-chart.js';
+import { PayrollRulesPort } from '@erp/payroll/contracts';
+import { EcPayrollRules } from './payroll-rules.js';
 import { EcController } from './api/ec.controller.js';
 import { CertificatesService } from './application/certificates.service.js';
 import { EcContext } from './application/ec-context.service.js';
@@ -18,7 +22,7 @@ const handlers = [EcRegisterInvoice, EcRegisterCreditNote, EcRegisterWithholding
 @Module({
   imports: [CoreModule],
   controllers: [EcController],
-  providers: [EcTaxIdValidator, SeedEcuadorCompanyHandler, EcContext, CertificatesService, EdocumentsService, ...handlers],
+  providers: [EcTaxIdValidator, EcChartOfAccounts, EcPayrollRules, SeedEcuadorCompanyHandler, EcContext, CertificatesService, EdocumentsService, ...handlers],
   exports: [EdocumentsService],
 })
 export class EcuadorLocalizationModule {}
@@ -33,7 +37,8 @@ export const ecuadorManifest = defineModule({
   migrationsDir: fileURLToPath(new URL('../migrations', import.meta.url)),
   nestModule: EcuadorLocalizationModule,
   settings: EcSettings,
-  provides: [{ port: TaxIdValidatorPort, implementation: EcTaxIdValidator }],
+  provides: [{ port: TaxIdValidatorPort, implementation: EcTaxIdValidator }, { port: ChartOfAccountsTemplatePort, implementation: EcChartOfAccounts },
+    { port: PayrollRulesPort, implementation: EcPayrollRules }],
   entities: [{ code: 'ec.edocument', label: 'entity.ec_edocument', audit: true }],
   events: {
     subscribes: [

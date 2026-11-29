@@ -15,9 +15,11 @@
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
+    "@erp/accounting": "workspace:^",
     "@erp/core": "workspace:*",
     "@erp/kernel": "workspace:*",
     "@erp/module-sdk": "workspace:*",
+    "@erp/payroll": "workspace:^",
     "@erp/purchasing": "workspace:^",
     "@erp/sales": "workspace:^",
     "@nestjs/common": "^12.6.3",

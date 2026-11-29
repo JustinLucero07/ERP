@@ -22,6 +22,8 @@ import { TemplatesService } from './metadata/templates.service.js';
 import { WorkflowService } from './metadata/workflow.service.js';
 import { MetaController } from './meta/meta.controller.js';
 import { MailService } from './metadata/mail.service.js';
+import { PdfService } from './metadata/pdf.service.js';
+import { SpreadsheetService } from './metadata/spreadsheet.service.js';
 import { BranchesService } from './organization/branches.service.js';
 import { CompaniesService } from './organization/companies.service.js';
 import { CompanyModulesService } from './organization/company-modules.service.js';
@@ -42,7 +44,7 @@ const services = [
   FinanceService, ParametersService, AuditService, GenericTaxIdValidator,
   // metadata engine
   EntityRegistry, CustomFieldsService, NotificationsService, RulesService, NumberingService, WorkflowService, EntityHooks,
-  TemplatesService, AttachmentsService, MailService,
+  TemplatesService, AttachmentsService, MailService, PdfService, SpreadsheetService,
   // integrations
   WebhooksService, WebhookFanoutHandler, ApiKeysService, EventsAdminService,
 ];

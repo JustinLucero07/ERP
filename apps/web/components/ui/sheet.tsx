@@ -23,7 +23,7 @@ export function Sheet({ open, onClose, title, description, children, footer, wid
       ref={ref}
       onClose={onClose}
       onClick={(e) => { if (e.target === ref.current) onClose(); }}
-      className={cn('sheet m-0 ml-auto h-dvh max-h-dvh w-full bg-surface p-0 text-ink shadow-xl', wide ? 'max-w-3xl' : 'max-w-lg')}
+      className={cn('sheet m-0 ml-auto h-dvh max-h-dvh w-full bg-surface p-0 text-ink shadow-xl', wide ? 'max-w-5xl' : 'max-w-lg')}
     >
       {open && (
         <div className="flex h-full flex-col">
