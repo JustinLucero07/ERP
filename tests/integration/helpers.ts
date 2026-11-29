@@ -8,7 +8,9 @@ import type { ModuleManifest } from '../../packages/module-sdk/src/index.js';
 import { createApp } from '../../apps/api/src/bootstrap.js';
 import { installedModules } from '../../apps/api/src/installed-modules.js';
 
-export function testConfig(): AppConfig {
+export const TEST_SECRETS_KEY = Buffer.from('integration-test-secrets-key-32b').toString('base64');
+
+export function testConfig(overrides: Record<string, string | undefined> = {}): AppConfig {
   return loadConfig({
     NODE_ENV: 'test',
     DATABASE_URL: inject('appUrl'),
@@ -16,6 +18,11 @@ export function testConfig(): AppConfig {
     REDIS_URL: inject('redisUrl'),
     JWT_SECRET: 'integration-test-secret-0123456789abcdef',
     DATABASE_POOL_MAX: '5',
+    WEBHOOKS_ALLOW_PRIVATE: 'true',
+    GOTENBERG_URL: inject('gotenbergUrl') || undefined,
+    SECRETS_KEY: TEST_SECRETS_KEY,
+    ...inject('storage'),
+    ...overrides,
   });
 }
 
@@ -25,8 +32,8 @@ export interface TestApi {
   close(): Promise<void>;
 }
 
-export async function startApi(manifests: ModuleManifest[] = installedModules): Promise<TestApi> {
-  const app = await createApp(testConfig(), manifests, { logger: false });
+export async function startApi(manifests: ModuleManifest[] = installedModules, overrides: Record<string, string | undefined> = {}): Promise<TestApi> {
+  const app = await createApp(testConfig(overrides), manifests, { logger: false });
   await app.listen(0, '127.0.0.1');
   const address = app.getHttpServer().address() as { port: number };
   return { app, baseUrl: `http://127.0.0.1:${address.port}/api/v1`, close: () => app.close() };
@@ -62,15 +69,27 @@ export class Client {
   cookie?: string;
   constructor(private readonly baseUrl: string) {}
 
+  apiKey?: string;
+
   async req<T = any>(method: string, path: string, body?: unknown): Promise<HttpResult<T>> {
     const headers: Record<string, string> = { 'content-type': 'application/json' };
     if (this.token) headers.authorization = `Bearer ${this.token}`;
+    if (this.apiKey) headers['x-api-key'] = this.apiKey;
     if (this.cookie) headers.cookie = this.cookie;
     const res = await fetch(`${this.baseUrl}${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
     const setCookie = res.headers.get('set-cookie');
     if (setCookie?.startsWith('erp_rt=')) this.cookie = setCookie.split(';')[0];
     const text = await res.text();
-    return { status: res.status, body: text ? JSON.parse(text) : undefined, headers: res.headers };
+    const isJson = res.headers.get('content-type')?.includes('json');
+    return { status: res.status, body: text && isJson ? JSON.parse(text) : (text as never), headers: res.headers };
+  }
+
+  /** Raw request returning the bytes (downloads, PDFs) */
+  async raw(method: string, path: string, body?: Buffer, contentType = 'application/octet-stream') {
+    const headers: Record<string, string> = { 'content-type': contentType };
+    if (this.token) headers.authorization = `Bearer ${this.token}`;
+    const res = await fetch(`${this.baseUrl}${path}`, { method, headers, body });
+    return { status: res.status, bytes: Buffer.from(await res.arrayBuffer()), headers: res.headers };
   }
 
   get = <T = any>(p: string) => this.req<T>('GET', p);

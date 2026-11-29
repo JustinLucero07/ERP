@@ -1,6 +1,6 @@
 # 08 — Plan de la Fase 1 (Núcleo)
 
-> **Estado:** 1a entregada (ver README para probarla). 1b pendiente. API keys y la cola de eventos fallidos se movieron a 1b.
+> **Estado:** 1a y 1b entregadas (ver README para probarlas).
 
 Propuesta: dividir en dos entregas revisables.
 
@@ -70,3 +70,32 @@ Todas las de [05-core-data-model.md](05-core-data-model.md) y [06-metadata-engin
 
 `pnpm install && pnpm dev` (levanta Postgres, Valkey, almacenamiento S3 y Gotenberg en Docker; API en :3001, web en :3000,
 Swagger en `/api/docs`), `pnpm test`, `pnpm test:e2e`, y un seed `pnpm seed:demo` con dos empresas de ejemplo.
+
+## Detalle de la Fase 1b (antes de codificar)
+
+### Ajustes de diseño respecto al documento 06
+
+| Tema | Decisión | Motivo |
+|---|---|---|
+| Definición de workflows | Estados y transiciones en **JSONB validado** dentro de `workflow_def` (se editan y versionan como un todo); instancias, historial y aprobaciones en tablas normalizadas | Edición atómica y versionado simple; lo consultable (estado actual, bandeja) sigue relacional |
+| Estado de workflow | Tabla genérica `workflow_instance(entity, record_id, state)`; el estado propio de cada documento (`status`) lo sincronizan los *effects* del módulo dueño | El motor sirve para cualquier entidad sin agregarle columnas |
+| Aplicabilidad | `applies_when` (JsonLogic) en el workflow: ej. solo terceros con rol proveedor | El caso "alta de proveedores con aprobación" no afecta a clientes |
+| Adjuntos | Subida **a través de la API** (stream a S3) y descarga con verificación de permisos; nunca URLs públicas | Funciona detrás de proxy sin CORS ni exponer el almacenamiento |
+| Almacenamiento | Interfaz `ObjectStorage` con driver S3 (SeaweedFS en desarrollo) y driver de disco local (tests / instalaciones pequeñas) | Sin dependencia de un proveedor |
+| JsonLogic | Evaluador propio de un subconjunto cerrado (var, comparaciones, and/or/not, in, aritmética, if, missing) | Seguro (sin acceso a prototipos), sin dependencias, 100 % testeado |
+| Numeración de terceros | Nueva columna `party.code` numerada por un tipo de documento `core.party` (ej. `PROV-00001`) | Caso real para probar series y numeración sin huecos |
+| Webhooks | Suscriptor asíncrono comodín (`*`) que crea entregas; el worker las envía con reintentos, firma HMAC-SHA256 y bloqueo de IPs privadas (configurable) | Las entregas quedan registradas y se pueden reintentar desde la UI |
+
+### Entidades nuevas (migración `core/0004`)
+`custom_field_def`, `document_type`, `document_series`, `workflow_def`, `workflow_instance`, `workflow_log`, `approval_request`,
+`rule`, `template`, `template_version`, `attachment`, `notification`, `webhook_subscription`, `webhook_delivery`, `api_key`, y `party.code`.
+
+### Servicios públicos del núcleo para los módulos
+`EntityRegistry` (cada módulo registra cómo cargar sus registros y sus campos base), `EntityHooks.beforeSave/afterCreate`
+(campos personalizados + reglas + inicio de workflow), `NumberingService.next()`, `WorkflowService`, `RulesService`,
+`TemplateService.render()`, `NotificationService`, `ObjectStorage`.
+
+### Pantallas
+Diseñador de campos, tipos de documento y series, workflows, reglas (constructor de condiciones + probar), plantillas (editor +
+vista previa PDF), bandeja de aprobaciones, notificaciones (campana), integraciones (API keys, webhooks, entregas, eventos fallidos);
+y en Terceros: campos personalizados, estado de aprobación con botones de transición, adjuntos e impresión.

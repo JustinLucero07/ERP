@@ -10,6 +10,12 @@ const alias = [
   { find: /^@erp\/module-sdk$/, replacement: r('./packages/module-sdk/src/index.ts') },
   { find: /^@erp\/core$/, replacement: r('./core/src/index.ts') },
   { find: /^@erp\/localization-ec$/, replacement: r('./localization/ec/src/index.ts') },
+  { find: /^@erp\/inventory\/contracts$/, replacement: r('./modules/inventory/src/contracts/index.ts') },
+  { find: /^@erp\/inventory$/, replacement: r('./modules/inventory/src/index.ts') },
+  { find: /^@erp\/sales\/contracts$/, replacement: r('./modules/sales/src/contracts/index.ts') },
+  { find: /^@erp\/sales$/, replacement: r('./modules/sales/src/index.ts') },
+  { find: /^@erp\/purchasing\/contracts$/, replacement: r('./modules/purchasing/src/contracts/index.ts') },
+  { find: /^@erp\/purchasing$/, replacement: r('./modules/purchasing/src/index.ts') },
   { find: /^@erp\/api\/installed-modules$/, replacement: r('./apps/api/src/installed-modules.ts') },
 ];
 

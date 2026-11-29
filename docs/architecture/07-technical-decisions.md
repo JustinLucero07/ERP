@@ -50,3 +50,15 @@ Estado: **Propuesto** hasta aprobación. Las marcadas con ⚠️ afectan la esca
 | — | Dos roles de BD: dueño del esquema (migraciones) y `erp_app` (sin `BYPASSRLS`, sin `DELETE` en tablas de negocio, sin escritura en `audit_log`) | Aunque la aplicación tenga un bug, la base de datos impide ver otra empresa, borrar físicamente o alterar la auditoría. |
 | — | Tokens: access JWT de 15 min en memoria del navegador + refresh opaco rotativo en cookie httpOnly `SameSite=Strict`; reuso de un refresh revoca toda la sesión (con 20 s de gracia para pestañas simultáneas) | Robo de token detectable sin romper el uso normal. |
 | — | Las APIs de *API keys* y la cola de eventos fallidos pasan a la Fase 1b junto con webhooks | Se entregan con su caso de uso real (integraciones). |
+
+## Ajustes durante la Fase 1b
+
+| Tema | Decisión | Motivo |
+|---|---|---|
+| D8 Archivos | **SeaweedFS** como S3 de desarrollo; driver de disco local para instalaciones pequeñas y tests | Un solo contenedor sin configuración extra; el código solo habla S3. |
+| D11 Reglas | Evaluador **JsonLogic propio** (subconjunto cerrado) en lugar de una librería | Seguridad (sin acceso a prototipos), sin dependencias, mismo comportamiento probado. |
+| D9 PDF | Gotenberg con JavaScript deshabilitado en Chromium; plantillas Handlebars sin parciales y con escape HTML | Una plantilla no puede ejecutar código ni inyectar HTML desde los datos. Las vistas previas se muestran en un iframe `sandbox` con CSP. |
+| Workflows | Definición como JSON validado (versionada como un todo); instancias, historial y aprobaciones normalizadas; separación de funciones (nadie aprueba su propia solicitud) | Edición atómica y control interno. |
+| Webhooks | Firma `t=…,v1=HMAC-SHA256`, reintentos con backoff exponencial (hasta 10), bloqueo de IPs privadas/loopback salvo `WEBHOOKS_ALLOW_PRIVATE` | Integraciones confiables y sin abrir la red interna (SSRF). Riesgo residual: *DNS rebinding* entre la verificación y el envío. |
+| API keys | Por empresa, solo con permisos explícitos (nunca `*` ni más de los del creador), hash SHA-256, se muestran una vez | Mínimo privilegio para integraciones; quedan identificadas en la auditoría (`request_id = apikey:<prefijo>:…`). |
+| Adjuntos | Subida a través de la API (sin URLs públicas); los tipos que el navegador podría ejecutar se descargan, nunca se muestran en línea | Seguridad y funcionamiento detrás de proxy. |

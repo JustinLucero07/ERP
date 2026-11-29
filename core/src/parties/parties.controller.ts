@@ -19,14 +19,24 @@ const baseParty = {
   phone: optText(50), website: optText(200), tags: z.array(z.string().max(50)).max(30).optional(), notes: optText(4000),
   status: z.enum(['active', 'inactive', 'blocked']).optional(),
 };
+const custom = z.record(z.string(), z.unknown()).optional();
 const CreatePartyBody = z.object({
   ...baseParty, roles: z.array(z.string().min(1)).min(1), addresses: z.array(AddressBody).max(20).optional(),
-  contacts: z.array(ContactBody).max(50).optional(),
+  contacts: z.array(ContactBody).max(50).optional(), custom,
 });
-const UpdatePartyBody = z.object(baseParty).partial().extend({ version: z.number().int().optional() });
-const ListQuery = z.object({
+const UpdatePartyBody = z.object(baseParty).partial().extend({ version: z.number().int().optional(), custom });
+/** `cf.<key>=<value>` query params filter by custom field value */
+const ListQuery = z.looseObject({
   q: z.string().max(100).optional(), role: z.string().optional(), status: z.enum(['active', 'inactive', 'blocked']).optional(),
   cursor: z.uuid().optional(), limit: z.coerce.number().int().min(1).max(200).default(50),
+}).transform((v) => {
+  const customFilters: Record<string, unknown> = {};
+  for (const [k, val] of Object.entries(v)) {
+    if (k.startsWith('cf.') && /^cf\.[a-z][a-z0-9_]{0,49}$/.test(k) && typeof val === 'string') {
+      customFilters[k.slice(3)] = val === 'true' ? true : val === 'false' ? false : /^-?\d+(\.\d+)?$/.test(val) ? Number(val) : val;
+    }
+  }
+  return { q: v.q, role: v.role, status: v.status, cursor: v.cursor, limit: v.limit, custom: customFilters };
 });
 const ValidateBody = z.object({ idType, idNumber: z.string().min(1).max(30) });
 const RoleBody = z.object({ roleCode: z.string().min(1) });
@@ -37,7 +47,7 @@ export class PartiesController {
   constructor(private readonly parties: PartiesService) {}
 
   @RequirePermission('core.party.read') @Get() @Input({ query: ListQuery })
-  list(@ValidQuery() q: z.infer<typeof ListQuery>) { return this.parties.list(q); }
+  list(@ValidQuery() q: z.output<typeof ListQuery>) { return this.parties.list(q as never); }
 
   @RequirePermission('core.party.read') @Get('roles')
   roles() { return this.parties.availableRoles(); }

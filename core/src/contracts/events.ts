@@ -45,3 +45,23 @@ export const PartyUpdated = defineEvent({
   aggregateType: 'core.party',
   schema: z.object({ partyId: z.uuid(), changedFields: z.array(z.string()) }),
 });
+
+export const WorkflowTransitioned = defineEvent({
+  type: 'core.workflow.transitioned',
+  aggregateType: 'core.workflow_instance',
+  schema: z.object({
+    entity: z.string(), recordId: z.uuid(), transition: z.string().nullable(), fromState: z.string().nullable(), toState: z.string(),
+  }),
+});
+
+export const ApprovalRequested = defineEvent({
+  type: 'core.approval.requested',
+  aggregateType: 'core.approval_request',
+  schema: z.object({ approvalId: z.uuid(), entity: z.string(), recordId: z.uuid(), transition: z.string(), roles: z.array(z.string()) }),
+});
+
+export const ApprovalResolved = defineEvent({
+  type: 'core.approval.resolved',
+  aggregateType: 'core.approval_request',
+  schema: z.object({ approvalId: z.uuid(), entity: z.string(), recordId: z.uuid(), transition: z.string(), status: z.enum(['approved', 'rejected']) }),
+});

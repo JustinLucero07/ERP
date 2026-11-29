@@ -25,6 +25,7 @@ export * from './platform/http/decorators.js';
 
 // services other modules may use
 export { ParametersService } from './parameters/parameters.service.js';
+export { CompanyModulesService } from './organization/company-modules.service.js';
 export { FinanceService } from './finance/finance.service.js';
 export { PartiesService } from './parties/parties.service.js';
 export { CompaniesService } from './organization/companies.service.js';
@@ -32,3 +33,22 @@ export { BranchesService } from './organization/branches.service.js';
 export { UsersService } from './security/users.service.js';
 export { RolesService } from './security/roles.service.js';
 export { hashPassword } from './auth/password.js';
+
+// metadata engine (Phase 1b): what modules use to get custom fields, rules, workflows, numbering, printing, files
+export { EntityRegistry, type EntityDefinition, type BaseField } from './metadata/entity-registry.js';
+export { EntityHooks } from './metadata/entity-hooks.service.js';
+export { CustomFieldsService } from './metadata/custom-fields.service.js';
+export { NumberingService, type IssuedNumber } from './metadata/numbering.service.js';
+export { WorkflowService } from './metadata/workflow.service.js';
+export { RulesService } from './metadata/rules.service.js';
+export { TemplatesService } from './metadata/templates.service.js';
+export { NotificationsService } from './metadata/notifications.service.js';
+export { AttachmentsService } from './metadata/attachments.service.js';
+export { OBJECT_STORAGE, type ObjectStorage, createStorage } from './metadata/storage.js';
+export { evaluate as evaluateLogic, matches as matchesLogic, validateLogic } from './metadata/jsonlogic.js';
+export { WebhookSender, signPayload } from './integrations/webhooks.service.js';
+
+// commercial documents (Phase 2+)
+export { calculateLine, summarizeLines, type LineInput, type LineResult, type LineTaxInput, type DocumentTotals } from './documents/line-math.js';
+export { MailService, type MailMessage } from './metadata/mail.service.js';
+export { SecretBox } from './platform/secrets.js';

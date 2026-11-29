@@ -1,5 +1,5 @@
 # Development infrastructure only (the apps run on the host with `pnpm dev`).
-# Host ports are non-standard to avoid clashing with other local databases.
+# Host ports are non-standard to avoid clashing with other local services.
 name: erp-dev
 services:
   postgres:
@@ -25,5 +25,24 @@ services:
       timeout: 3s
       retries: 30
 
+  # S3-compatible object storage (attachments). Any S3 service works in production.
+  seaweedfs:
+    image: chrislusf/seaweedfs:latest
+    command: "server -dir=/data -s3 -s3.port=8333 -master.volumeSizeLimitMB=256 -volume.max=50"
+    ports: ["127.0.0.1:58333:8333"]
+    volumes: ["s3data:/data"]
+
+  # HTML -> PDF for print templates
+  gotenberg:
+    image: gotenberg/gotenberg:8
+    command: ["gotenberg", "--api-timeout=60s", "--chromium-disable-javascript=true"]
+    ports: ["127.0.0.1:53000:3000"]
+
+  # Catches outgoing e-mail (electronic invoices to customers, notifications). UI: http://localhost:58025
+  mailpit:
+    image: axllent/mailpit:latest
+    ports: ["127.0.0.1:51025:1025", "127.0.0.1:58025:8025"]
+
 volumes:
   pgdata:
+  s3data:

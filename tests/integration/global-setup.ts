@@ -1,3 +1,6 @@
+import { mkdtemp } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import pg from 'pg';
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
 import { GenericContainer, type StartedTestContainer, Wait } from 'testcontainers';
@@ -12,12 +15,15 @@ declare module 'vitest' {
     ownerUrl: string;
     appUrl: string;
     redisUrl: string;
+    storage: Record<string, string>;
+    gotenbergUrl: string;
   }
 }
 
 let pgContainer: StartedPostgreSqlContainer | undefined;
 let redisContainer: StartedTestContainer | undefined;
 let dropDatabase: (() => Promise<void>) | undefined;
+let dropBucket: (() => Promise<void>) | undefined;
 
 /**
  * Two modes:
@@ -46,13 +52,18 @@ export async function setup(project: TestProject) {
     appU.password = appPassword;
     appUrl = appU.toString();
     redisUrl = process.env.ERP_TEST_REDIS_URL ?? 'redis://localhost:56379/15';
-    await migrate({ ownerUrl, manifests: installedModules, appPassword, log: () => undefined });
     dropDatabase = async () => {
       const c = new pg.Client({ connectionString: external });
       await c.connect();
       await c.query(`drop database if exists ${dbName} with (force)`);
       await c.end();
     };
+    try {
+      await migrate({ ownerUrl, manifests: installedModules, appPassword, log: () => undefined });
+    } catch (e) {
+      await dropDatabase(); // a failed migration must not leave the temporary database behind
+      throw e;
+    }
   } else {
     [pgContainer, redisContainer] = await Promise.all([
       new PostgreSqlContainer('postgres:18-alpine').withDatabase('erp').withUsername('erp').withPassword('owner_test').start(),
@@ -73,6 +84,22 @@ export async function setup(project: TestProject) {
   await q.close();
   redis.disconnect();
 
+  // files: S3 (SeaweedFS of the dev infra) in dev mode, a temp directory otherwise
+  const storage: Record<string, string> = external && process.env.ERP_TEST_S3_ENDPOINT
+    ? { STORAGE_DRIVER: 's3', S3_ENDPOINT: process.env.ERP_TEST_S3_ENDPOINT, S3_BUCKET: `erp-test-${Date.now()}`, S3_ACCESS_KEY: 'test', S3_SECRET_KEY: 'test' }
+    : { STORAGE_DRIVER: 'fs', STORAGE_FS_DIR: await mkdtemp(join(tmpdir(), 'erp-files-')) };
+  project.provide('storage', storage);
+  if (storage.STORAGE_DRIVER === 's3') {
+    dropBucket = async () => {
+      const { S3Client, ListObjectsV2Command, DeleteObjectsCommand, DeleteBucketCommand } = await import('@aws-sdk/client-s3');
+      const s3 = new S3Client({ endpoint: storage.S3_ENDPOINT, region: 'us-east-1', forcePathStyle: true, credentials: { accessKeyId: 'test', secretAccessKey: 'test' } });
+      const list = await s3.send(new ListObjectsV2Command({ Bucket: storage.S3_BUCKET })).catch(() => undefined);
+      if (!list) return;
+      if (list.Contents?.length) await s3.send(new DeleteObjectsCommand({ Bucket: storage.S3_BUCKET, Delete: { Objects: list.Contents.map((o) => ({ Key: o.Key! })) } }));
+      await s3.send(new DeleteBucketCommand({ Bucket: storage.S3_BUCKET })).catch(() => undefined);
+    };
+  }
+  project.provide('gotenbergUrl', process.env.ERP_TEST_GOTENBERG_URL ?? '');
   project.provide('ownerUrl', ownerUrl);
   project.provide('appUrl', appUrl);
   project.provide('redisUrl', redisUrl);
@@ -80,5 +107,6 @@ export async function setup(project: TestProject) {
 
 export async function teardown() {
   await dropDatabase?.();
+  await dropBucket?.();
   await Promise.allSettled([pgContainer?.stop(), redisContainer?.stop()]);
 }

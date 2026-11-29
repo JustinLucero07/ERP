@@ -8,10 +8,12 @@ import { DbService } from '../db/db.service.js';
 import { ModuleActivationService } from '../modules/module-activation.service.js';
 import { PermissionService } from '../security/permission.service.js';
 import type { AccessClaims } from '../security/tokens.js';
+import type { ApiKeyIdentity } from './auth.guard.js';
 import { INPUT_SCHEMAS, type InputSchemas, IS_PUBLIC, MODULE_CODE, REQUIRED_PERMISSION, TENANT_LEVEL } from './decorators.js';
 
 interface Req {
   auth?: AccessClaims;
+  apiKey?: ApiKeyIdentity;
   body?: unknown;
   query?: unknown;
   headers: Record<string, string | string[] | undefined>;
@@ -56,9 +58,15 @@ export class RequestContextInterceptor implements NestInterceptor {
     };
 
     const auth = req.auth;
-    const ctx: RequestContext = auth
-      ? { tenantId: auth.tid, userId: auth.sub, companyId: auth.cid, isTenantAdmin: auth.adm, requestId, system: false }
-      : anonymousContext(requestId);
+    const key = req.apiKey;
+    const ctx: RequestContext = key
+      ? {
+          tenantId: key.tenantId, userId: null, companyId: key.companyId, isTenantAdmin: false, system: false,
+          requestId: `apikey:${key.prefix}:${requestId}`, apiKey: { id: key.id, prefix: key.prefix, permissions: key.permissions },
+        }
+      : auth
+        ? { tenantId: auth.tid, userId: auth.sub, companyId: auth.cid, isTenantAdmin: auth.adm, requestId, system: false }
+        : anonymousContext(requestId);
 
     return from(this.db.run(ctx, async () => {
       if (auth && !isPublic && !tenantLevel && !ctx.companyId) {

@@ -4,6 +4,7 @@ import { TaxIdValidatorPort } from './contracts/ports.js';
 import { CoreModule } from './core.module.js';
 import { CoreCompanySettingsSchema } from './organization/company-settings.js';
 import { GenericTaxIdValidator } from './parties/generic-tax-id.validator.js';
+import { WebhookFanoutHandler } from './integrations/webhooks.service.js';
 
 export const coreManifest = defineModule({
   code: 'core',
@@ -24,7 +25,12 @@ export const coreManifest = defineModule({
     { code: 'core.tax', label: 'entity.tax', audit: true },
   ],
   events: {
-    publishes: ['core.company.created', 'core.module.enabled', 'core.module.disabled', 'core.party.created', 'core.party.updated'],
+    publishes: [
+      'core.company.created', 'core.module.enabled', 'core.module.disabled', 'core.party.created', 'core.party.updated',
+      'core.workflow.transitioned', 'core.approval.requested', 'core.approval.resolved',
+    ],
+    // every committed event of every module can be delivered to external systems
+    subscribes: [{ event: '*', handler: WebhookFanoutHandler, mode: 'async' }],
   },
   provides: [{ port: TaxIdValidatorPort, implementation: GenericTaxIdValidator }],
   partyRoles: ['customer', 'supplier', 'employee', 'other'],
@@ -35,8 +41,11 @@ export const coreManifest = defineModule({
     'core.party.read', 'core.party.write', 'core.party.delete',
     'core.currency.read', 'core.exchange_rate.write', 'core.tax.read', 'core.tax.write',
     'core.parameter.read', 'core.parameter.write', 'core.audit.read',
+    'core.custom_field.manage', 'core.document_type.read', 'core.document_type.manage', 'core.workflow.manage',
+    'core.rule.manage', 'core.template.read', 'core.template.manage', 'core.integration.manage',
   ],
   menus: [
+    { id: 'approvals', label: 'menu.approvals', icon: 'approvals', route: '/approvals' },
     { id: 'parties', label: 'menu.parties', icon: 'users', route: '/parties', permission: 'core.party.read' },
     {
       id: 'settings', label: 'menu.settings', icon: 'settings', children: [
@@ -50,6 +59,16 @@ export const coreManifest = defineModule({
         { id: 'settings.taxes', label: 'menu.taxes', route: '/settings/taxes', permission: 'core.tax.read' },
         { id: 'settings.parameters', label: 'menu.parameters', route: '/settings/parameters', permission: 'core.parameter.read' },
         { id: 'settings.audit', label: 'menu.audit', route: '/settings/audit', permission: 'core.audit.read' },
+      ],
+    },
+    {
+      id: 'customize', label: 'menu.customize', children: [
+        { id: 'customize.fields', label: 'menu.customFields', route: '/customize/fields', permission: 'core.custom_field.manage' },
+        { id: 'customize.documents', label: 'menu.documentTypes', route: '/customize/documents', permission: 'core.document_type.read' },
+        { id: 'customize.workflows', label: 'menu.workflows', route: '/customize/workflows', permission: 'core.workflow.manage' },
+        { id: 'customize.rules', label: 'menu.rules', route: '/customize/rules', permission: 'core.rule.manage' },
+        { id: 'customize.templates', label: 'menu.templates', route: '/customize/templates', permission: 'core.template.read' },
+        { id: 'customize.integrations', label: 'menu.integrations', route: '/customize/integrations', permission: 'core.integration.manage' },
       ],
     },
   ],

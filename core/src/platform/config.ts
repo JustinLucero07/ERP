@@ -19,6 +19,26 @@ export const ConfigSchema = z.object({
   COOKIE_SECURE: bool.default(false),
   CORS_ORIGIN: z.string().default('http://localhost:3000'),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
+  /** File storage: `fs` (local directory) or `s3` (any S3-compatible service: SeaweedFS, Garage, MinIO, AWS...). */
+  STORAGE_DRIVER: z.enum(['fs', 's3']).default('fs'),
+  STORAGE_FS_DIR: z.string().default('./data/files'),
+  S3_ENDPOINT: z.string().optional(),
+  S3_REGION: z.string().default('us-east-1'),
+  S3_BUCKET: z.string().default('erp'),
+  S3_ACCESS_KEY: z.string().optional(),
+  S3_SECRET_KEY: z.string().optional(),
+  MAX_UPLOAD_MB: z.coerce.number().int().min(1).max(200).default(20),
+  /** HTML -> PDF service (Gotenberg). Without it PDF output is unavailable (HTML preview still works). */
+  GOTENBERG_URL: z.string().optional(),
+  /** Allow webhooks to private/loopback addresses (development only). */
+  WEBHOOKS_ALLOW_PRIVATE: bool.default(false),
+  /** Outgoing mail. Without SMTP_URL messages are only logged (development / tests). */
+  SMTP_URL: z.string().optional(),
+  MAIL_FROM: z.string().default('ERP <no-reply@localhost>'),
+  /** 32-byte key (base64) used to encrypt secrets at rest, e.g. electronic signature certificates. */
+  SECRETS_KEY: z.string().refine((v) => Buffer.from(v, 'base64').length === 32, 'SECRETS_KEY must be 32 bytes in base64').optional(),
+  /** Override of the SRI web service base URL (tests use a local simulator). */
+  SRI_BASE_URL: z.string().optional(),
 });
 
 export type AppConfig = z.infer<typeof ConfigSchema>;

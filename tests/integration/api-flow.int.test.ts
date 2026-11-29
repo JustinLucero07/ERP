@@ -51,7 +51,8 @@ describe('Fase 1a — flujo completo por API', () => {
     await admin.switchCompany(ids.factory);
     const taxes = await admin.get('/taxes');
     expect(taxes.status).toBe(200);
-    expect(taxes.body.map((t: { code: string }) => t.code).sort()).toEqual(['IVA0', 'IVA15', 'IVA5', 'IVA_EXENTO', 'IVA_NO_OBJETO']);
+    expect(taxes.body.filter((t: { kind: string }) => t.kind === 'vat').map((t: { code: string }) => t.code).sort()).toEqual(['IVA0', 'IVA15', 'IVA5', 'IVA_EXENTO', 'IVA_NO_OBJETO']);
+    expect(taxes.body.find((t: { code: string }) => t.code === 'RIVA-30')).toMatchObject({ kind: 'withholding_vat', calcBase: 'tax_amount', locData: { sri: { codigo: '2', codigoRetencion: '1' } } });
     const iva15 = taxes.body.find((t: { code: string }) => t.code === 'IVA15');
     expect(iva15.rate).toBe('15.000000');
     expect(iva15.locData.sri.codigoPorcentaje).toBe('4');

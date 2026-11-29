@@ -11,17 +11,22 @@
   },
   "scripts": {
     "build": "swc src -d dist --strip-leading-paths --config-file ../../.swcrc",
-    "dev": "swc src -d dist --strip-leading-paths --config-file ../../.swcrc -w & node --env-file-if-exists=../../.env --enable-source-maps --watch-path=dist --watch-path=../../core/dist --watch-path=../../localization dist/main.js",
+    "dev": "swc src -d dist --strip-leading-paths --config-file ../../.swcrc -w & (sleep 4 && node --env-file-if-exists=../../.env dist/cli/sri-simulator.js) & node --env-file-if-exists=../../.env --enable-source-maps --watch-path=dist --watch-path=../../core/dist --watch-path=../../localization dist/main.js",
     "start": "node --enable-source-maps dist/main.js",
     "db:migrate": "node --env-file-if-exists=../../.env --enable-source-maps dist/cli/migrate.js",
     "seed:demo": "node --env-file-if-exists=../../.env --enable-source-maps dist/cli/seed-demo.js",
-    "typecheck": "tsc -p tsconfig.json"
+    "typecheck": "tsc -p tsconfig.json",
+    "db:reset": "node --env-file-if-exists=../../.env --enable-source-maps dist/cli/reset-dev-db.js",
+    "sri:simulator": "node --enable-source-maps dist/cli/sri-simulator.js"
   },
   "dependencies": {
     "@erp/core": "workspace:*",
+    "@erp/inventory": "workspace:^",
     "@erp/kernel": "workspace:*",
     "@erp/localization-ec": "workspace:*",
     "@erp/module-sdk": "workspace:*",
+    "@erp/purchasing": "workspace:^",
+    "@erp/sales": "workspace:^",
     "@nestjs/common": "^12.6.3",
     "@nestjs/core": "^12.6.3",
     "@nestjs/platform-express": "^12.6.3",

@@ -10,7 +10,7 @@
     "infra:up": "docker compose -f infra/docker/docker-compose.dev.yml up -d --wait",
     "infra:down": "docker compose -f infra/docker/docker-compose.dev.yml down",
     "build": "turbo run build",
-    "dev": "pnpm infra:up && turbo run build --filter=./packages/* --filter=./core --filter=./localization/* && turbo run dev --concurrency 20",
+    "dev": "pnpm infra:up && turbo run build --filter=./packages/* --filter=./core --filter=./modules/* --filter=./localization/* && turbo run dev --concurrency 20",
     "db:migrate": "pnpm --filter @erp/api run db:migrate",
     "seed:demo": "pnpm --filter @erp/api run seed:demo",
     "test": "vitest run --project unit",
@@ -18,9 +18,12 @@
     "test:all": "vitest run",
     "typecheck": "turbo run typecheck",
     "lint:boundaries": "depcruise --config .dependency-cruiser.cjs apps core modules verticals localization integrations packages",
-    "test:integration:dev": "pnpm infra:up && ERP_TEST_PG_OWNER_URL=postgres://erp:erp_owner_dev@localhost:55432/postgres ERP_TEST_REDIS_URL=redis://localhost:56379/15 vitest run --project integration"
+    "test:integration:dev": "pnpm infra:up && ERP_TEST_PG_OWNER_URL=postgres://erp:erp_owner_dev@localhost:55432/postgres ERP_TEST_REDIS_URL=redis://localhost:56379/15 ERP_TEST_S3_ENDPOINT=http://localhost:58333 ERP_TEST_GOTENBERG_URL=http://localhost:53000 vitest run --project integration",
+    "db:reset": "pnpm --filter @erp/api run db:reset && pnpm db:migrate && pnpm seed:demo",
+    "sri:simulator": "pnpm --filter @erp/api run sri:simulator"
   },
   "devDependencies": {
+    "@aws-sdk/client-s3": "^3.1179.0",
     "@nestjs/common": "^12.6.3",
     "@nestjs/core": "^12.6.3",
     "@swc/cli": "0.8.2",
@@ -28,9 +31,11 @@
     "@testcontainers/postgresql": "^12.2.2",
     "@types/node": "^22.19.0",
     "@types/pg": "^8.23.1",
+    "@xmldom/xmldom": "^0.9.12",
     "bullmq": "^6.7.10",
     "dependency-cruiser": "^18.9.0",
     "ioredis": "^6.1.0",
+    "node-forge": "^1.4.4",
     "pg": "^8.23.1",
     "playwright": "^1.65.1",
     "reflect-metadata": "^0.2.2",
@@ -38,6 +43,7 @@
     "turbo": "^2.11.13",
     "typescript": "~6.0.3",
     "unplugin-swc": "^2.0.0",
-    "vitest": "^5.1.2"
+    "vitest": "^5.1.2",
+    "xml-crypto": "^6.4.0"
   }
 }

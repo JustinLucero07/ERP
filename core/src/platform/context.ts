@@ -11,6 +11,8 @@ export interface RequestContext {
   requestId: string;
   /** Trusted internal process: bypasses RLS. Never set from user input. */
   system: boolean;
+  /** Set when the request is authenticated with an API key instead of a user session. */
+  apiKey?: { id: string; prefix: string; permissions: string[] };
 }
 
 export const anonymousContext = (requestId: string): RequestContext => ({

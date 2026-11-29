@@ -14,7 +14,8 @@ export class PermissionService {
   constructor(private readonly db: DbService) {}
 
   async grants(): Promise<Grant[]> {
-    const { userId, companyId, isTenantAdmin } = this.db.ctx;
+    const { userId, companyId, isTenantAdmin, apiKey } = this.db.ctx;
+    if (apiKey) return apiKey.permissions.map((permission) => ({ permission, scopeType: 'company' as const, scopeId: null }));
     if (!userId || !companyId) return [];
     if (isTenantAdmin) return [{ permission: '*', scopeType: 'company', scopeId: null }];
     return this.db.memo(`grants:${userId}:${companyId}`, async () => {

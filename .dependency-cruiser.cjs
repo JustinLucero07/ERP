@@ -25,6 +25,13 @@ module.exports = {
       to: { path: '^(modules|verticals)/([^/]+)/src/(?!contracts/)', pathNot: '^$1/$2/' },
     },
     {
+      name: 'localizations-use-module-contracts',
+      comment: 'a localization reacts to module events and snapshots only through their contracts',
+      severity: 'error',
+      from: { path: '^localization/' },
+      to: { path: '^(modules|verticals)/([^/]+)/src/(?!contracts/)' },
+    },
+    {
       name: 'nobody-imports-localizations',
       comment: 'localizations implement ports; modules never import them',
       severity: 'error',

@@ -1,16 +1,18 @@
 'use client';
-import { Building2, ChevronsUpDown, Home, LogOut, Settings, Users } from 'lucide-react';
+import { Bell, Building2, CheckSquare, ChevronsUpDown, Home, LogOut, Package, Settings, ShoppingCart, SlidersHorizontal, Users } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { get } from '@/lib/api';
+import { get, post } from '@/lib/api';
+import { formatDateTime } from '@/lib/utils';
 import { useSession } from '@/lib/session';
 import type { MenuItem } from '@/lib/types';
 import { cn, companyColor, initials } from '@/lib/utils';
 
-const icons: Record<string, typeof Home> = { users: Users, settings: Settings, home: Home };
+const ADMIN_GROUPS = ['settings', 'customize'];
+const icons: Record<string, typeof Home> = { users: Users, settings: Settings, home: Home, approvals: CheckSquare, customize: SlidersHorizontal, inventory: Package, purchasing: ShoppingCart };
 
 function CompanySwitcher() {
   const { me, switchCompany } = useSession();
@@ -88,6 +90,59 @@ function NavItem({ item, depth = 0 }: { item: MenuItem; depth?: number }) {
   );
 }
 
+interface Notification { id: string; title: string; body: string | null; link: string | null; readAt: string | null; createdAt: string }
+
+/** Bell with unread count; polls every 30 s. */
+function Notifications() {
+  const { me } = useSession();
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  const company = me.activeCompany?.id;
+  const count = useQuery({ queryKey: ['notif-count', company], queryFn: () => get<{ unread: number }>('/notifications/count'), refetchInterval: 30_000, enabled: !!company });
+  const list = useQuery({ queryKey: ['notif-list', company], queryFn: () => get<Notification[]>('/notifications'), enabled: open });
+  useEffect(() => {
+    const close = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
+    document.addEventListener('mousedown', close);
+    return () => document.removeEventListener('mousedown', close);
+  }, []);
+  const unread = count.data?.unread ?? 0;
+  const read = async (n?: Notification) => {
+    await post(n ? `/notifications/${n.id}/read` : '/notifications/read-all');
+    await count.refetch();
+    await list.refetch();
+  };
+  if (!company) return null;
+  return (
+    <div ref={ref} className="relative">
+      <button type="button" onClick={() => setOpen((o) => !o)} aria-label={`Notificaciones${unread ? ` (${unread} sin leer)` : ''}`}
+        className="relative rounded p-1.5 text-ink-faint hover:bg-ink/5 hover:text-ink">
+        <Bell className="size-4" />
+        {unread > 0 && <span className="num absolute -top-0.5 -right-0.5 grid min-w-4 place-items-center rounded-full bg-danger px-1 text-[10px] font-semibold text-white">{unread > 99 ? '99+' : unread}</span>}
+      </button>
+      {open && (
+        <div className="absolute bottom-full left-0 z-30 mb-2 w-96 rounded-md border border-line bg-surface shadow-lg">
+          <div className="flex items-center justify-between border-b border-line px-3 py-2">
+            <span className="text-sm font-semibold">Notificaciones</span>
+            {unread > 0 && <button type="button" className="text-sm text-primary hover:underline" onClick={() => void read()}>Marcar todo como leído</button>}
+          </div>
+          <ul className="max-h-96 overflow-y-auto">
+            {!list.data?.length && <li className="px-3 py-6 text-center text-sm text-ink-faint">No tiene notificaciones.</li>}
+            {list.data?.map((n) => (
+              <li key={n.id} className={cn('border-b border-line last:border-0', !n.readAt && 'bg-primary-wash/40')}>
+                <Link href={n.link ?? '#'} onClick={() => { void read(n); setOpen(false); }} className="block px-3 py-2 hover:bg-paper">
+                  <span className="block text-sm font-medium">{n.title}</span>
+                  {n.body && <span className="block text-sm text-ink-soft">{n.body}</span>}
+                  <span className="num block text-xs text-ink-faint">{formatDateTime(n.createdAt)}</span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function Shell({ children }: { children: ReactNode }) {
   const { me, logout } = useSession();
   const menu = useQuery({ queryKey: ['menu', me.activeCompany?.id], queryFn: () => get<MenuItem[]>('/meta/menu') });
@@ -99,7 +154,8 @@ export function Shell({ children }: { children: ReactNode }) {
         <div className="border-b border-line px-3 py-3 pl-4"><CompanySwitcher /></div>
         <nav className="flex-1 overflow-y-auto px-3 py-3 pl-4" aria-label="Navegación principal">
           <NavItem item={{ id: 'home', label: 'menu.home', icon: 'home', route: '/' }} />
-          {menu.data?.map((item) => <NavItem key={item.id} item={item} />)}
+          {/* day-to-day work first, administration last */}
+          {[...(menu.data ?? [])].sort((a, b) => Number(ADMIN_GROUPS.includes(a.id)) - Number(ADMIN_GROUPS.includes(b.id))).map((item) => <NavItem key={item.id} item={item} />)}
         </nav>
         <div className="flex items-center gap-2 border-t border-line px-3 py-3 pl-4">
           <span className="grid size-7 place-items-center rounded-full bg-ink/10 text-xs font-semibold">{initials(me.user.fullName)}</span>
@@ -107,6 +163,7 @@ export function Shell({ children }: { children: ReactNode }) {
             <span className="block truncate text-sm font-medium">{me.user.fullName}</span>
             <span className="block truncate text-xs text-ink-faint">{me.user.email}</span>
           </span>
+          <Notifications />
           <button type="button" onClick={() => void logout()} className="rounded p-1.5 text-ink-faint hover:bg-ink/5 hover:text-ink" aria-label="Cerrar sesión" title="Cerrar sesión">
             <LogOut className="size-4" />
           </button>

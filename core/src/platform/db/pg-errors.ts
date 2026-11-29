@@ -27,6 +27,7 @@ export function mapPgError(err: unknown): DomainError | undefined {
     case '40001':
     case '40P01': return new DomainError('CONCURRENCY_RETRY', 'Conflicto de concurrencia, intente nuevamente', 'conflict', details);
     case '22P02': return new DomainError('INVALID_INPUT', 'Formato de dato inválido', 'validation', details);
+    case '55000': return new DomainError('DOCUMENT_LOCKED', pg.message ?? 'Documento contabilizado: no se puede modificar', 'conflict', details);
     default: return undefined;
   }
 }

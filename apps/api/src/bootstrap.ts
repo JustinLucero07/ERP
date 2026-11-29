@@ -16,7 +16,12 @@ export async function createApp(config: AppConfig, manifests: ModuleManifest[], 
   const app = await NestFactory.create<NestExpressApplication>(AppModule.register(config, manifests), {
     logger: opts.logger === false ? false : ['error', 'warn', 'log'],
     abortOnError: false,
+    bodyParser: false,
   });
+  app.useBodyParser('json', { limit: '1mb' });
+  app.useBodyParser('urlencoded', { extended: false, limit: '100kb' });
+  // file uploads: raw bytes with Content-Type application/octet-stream (only parsed for that type)
+  app.useBodyParser('raw', { type: 'application/octet-stream', limit: `${config.MAX_UPLOAD_MB + 1}mb` });
   app.set('trust proxy', 1);
   app.use(helmet({ contentSecurityPolicy: false }));
   app.use(cookieParser());

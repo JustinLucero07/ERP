@@ -1,0 +1,66 @@
+import { z } from 'zod';
+import { defineEvent } from '@erp/module-sdk';
+
+/** Public API of the sales module. */
+export const SALES_ENTITIES = {
+  quotation: 'sales.quotation', order: 'sales.order', delivery: 'sales.delivery', invoice: 'sales.invoice', creditNote: 'sales.credit_note', collection: 'sales.collection',
+} as const;
+
+const tax = z.object({ taxId: z.uuid(), code: z.string(), kind: z.string(), rate: z.string(), base: z.string(), amount: z.string(), locData: z.record(z.string(), z.unknown()) });
+
+/**
+ * Complete, self-contained fiscal picture of an issued sales document. Localizations build the official
+ * electronic document from it (without reading sales tables), and webhooks forward it to other systems.
+ */
+export const FiscalDocumentSnapshot = z.object({
+  documentId: z.uuid(),
+  kind: z.enum(['invoice', 'credit_note']),
+  number: z.string(),
+  date: z.string(),
+  dueDate: z.string().nullable(),
+  currency: z.string(),
+  branch: z.object({ code: z.string(), name: z.string(), address: z.string().nullable() }),
+  customer: z.object({ partyId: z.uuid(), idType: z.string(), idNumber: z.string(), legalName: z.string(), email: z.string().nullable(), address: z.string().nullable(), phone: z.string().nullable() }),
+  subtotal: z.string(), discount: z.string(), taxTotal: z.string(), total: z.string(),
+  lines: z.array(z.object({ code: z.string(), description: z.string(), qty: z.string(), unitPrice: z.string(), discount: z.string(), subtotal: z.string(), taxes: z.array(tax) })),
+  taxes: z.array(tax),
+  payments: z.array(z.object({ method: z.string(), amount: z.string(), termDays: z.number() })),
+  modifies: z.object({ documentId: z.uuid(), number: z.string(), date: z.string() }).nullable(),
+  reason: z.string().nullable(),
+  additionalInfo: z.record(z.string(), z.string()),
+});
+export type FiscalDocumentSnapshot = z.infer<typeof FiscalDocumentSnapshot>;
+
+export const SalesOrderConfirmed = defineEvent({
+  type: 'sales.order.confirmed', aggregateType: SALES_ENTITIES.order,
+  schema: z.object({ orderId: z.uuid(), number: z.string(), customerId: z.uuid(), total: z.string() }),
+});
+export const DeliveryPosted = defineEvent({
+  type: 'sales.delivery.posted', aggregateType: SALES_ENTITIES.delivery,
+  schema: z.object({ deliveryId: z.uuid(), number: z.string(), customerId: z.uuid(), orderId: z.uuid().nullable(), costTotal: z.string() }),
+});
+export const DeliveryVoided = defineEvent({
+  type: 'sales.delivery.voided', aggregateType: SALES_ENTITIES.delivery,
+  schema: z.object({ deliveryId: z.uuid(), number: z.string(), reason: z.string() }),
+});
+export const SalesInvoiceIssued = defineEvent({
+  type: 'sales.invoice.issued', aggregateType: SALES_ENTITIES.invoice,
+  schema: z.object({ invoiceId: z.uuid(), customerId: z.uuid(), costTotal: z.string(), snapshot: FiscalDocumentSnapshot }),
+});
+export const SalesInvoiceVoided = defineEvent({
+  type: 'sales.invoice.voided', aggregateType: SALES_ENTITIES.invoice,
+  schema: z.object({ invoiceId: z.uuid(), number: z.string(), reason: z.string() }),
+});
+export const CreditNoteIssued = defineEvent({
+  type: 'sales.credit_note.issued', aggregateType: SALES_ENTITIES.creditNote,
+  schema: z.object({ creditNoteId: z.uuid(), invoiceId: z.uuid(), customerId: z.uuid(), returnedCost: z.string(), snapshot: FiscalDocumentSnapshot }),
+});
+export const CollectionPosted = defineEvent({
+  type: 'sales.payment.received', aggregateType: SALES_ENTITIES.collection,
+  schema: z.object({ collectionId: z.uuid(), number: z.string(), customerId: z.uuid(), docDate: z.string(), method: z.string(), amount: z.string(), currency: z.string(),
+    allocations: z.array(z.object({ invoiceId: z.uuid(), amount: z.string() })), unallocated: z.string() }),
+});
+export const CollectionVoided = defineEvent({
+  type: 'sales.payment.voided', aggregateType: SALES_ENTITIES.collection,
+  schema: z.object({ collectionId: z.uuid(), number: z.string(), reason: z.string() }),
+});

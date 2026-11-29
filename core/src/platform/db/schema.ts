@@ -4,7 +4,7 @@
  */
 import { sql } from 'drizzle-orm';
 import {
-  boolean, char, date, integer, jsonb, numeric, pgSchema, primaryKey, smallint, text, timestamp, uuid,
+  bigint, boolean, char, date, integer, jsonb, numeric, pgSchema, primaryKey, smallint, text, timestamp, uuid,
 } from 'drizzle-orm/pg-core';
 
 export const core = pgSchema('core');
@@ -194,6 +194,7 @@ export const party = core.table('party', {
   website: text('website'),
   tags: text('tags').array().notNull().default(sql`'{}'`),
   notes: text('notes'),
+  code: text('code'),
   custom: jsonb('custom').$type<Record<string, unknown>>().notNull().default({}),
   status: text('status').notNull().default('active'),
   ...tracking,
@@ -331,8 +332,236 @@ export const auditLog = core.table('audit_log', {
   changedFields: text('changed_fields').array(),
 });
 
+// ---------- metadata engine (Phase 1b) ----------
+export const customFieldDef = core.table('custom_field_def', {
+  id: uuid('id').primaryKey(),
+  companyId: uuid('company_id').notNull(),
+  entity: text('entity').notNull(),
+  key: text('key').notNull(),
+  label: jsonb('label').$type<Record<string, string>>().notNull(),
+  type: text('type').notNull(),
+  required: boolean('required').notNull().default(false),
+  defaultValue: jsonb('default_value'),
+  options: jsonb('options').$type<Array<{ value: string; label: string }>>().notNull().default([]),
+  validation: jsonb('validation').$type<Record<string, unknown>>().notNull().default({}),
+  relationEntity: text('relation_entity'),
+  groupName: text('group_name'),
+  sortOrder: integer('sort_order').notNull().default(0),
+  visibleInList: boolean('visible_in_list').notNull().default(false),
+  filterable: boolean('filterable').notNull().default(false),
+  isActive: boolean('is_active').notNull().default(true),
+  ...tracking,
+});
+
+export const documentType = core.table('document_type', {
+  id: uuid('id').primaryKey(),
+  companyId: uuid('company_id').notNull(),
+  entity: text('entity').notNull(),
+  code: text('code').notNull(),
+  name: text('name').notNull(),
+  defaultTemplateId: uuid('default_template_id'),
+  settings: jsonb('settings').$type<Record<string, unknown>>().notNull().default({}),
+  isActive: boolean('is_active').notNull().default(true),
+  ...tracking,
+  ...softDelete,
+});
+
+export const documentSeries = core.table('document_series', {
+  id: uuid('id').primaryKey(),
+  companyId: uuid('company_id').notNull(),
+  documentTypeId: uuid('document_type_id').notNull(),
+  branchId: uuid('branch_id'),
+  code: text('code').notNull(),
+  emissionPoint: text('emission_point'),
+  pattern: text('pattern').notNull(),
+  nextNumber: bigint('next_number', { mode: 'number' }).notNull().default(1),
+  rangeEnd: bigint('range_end', { mode: 'number' }),
+  gapless: boolean('gapless').notNull().default(true),
+  isDefault: boolean('is_default').notNull().default(false),
+  isActive: boolean('is_active').notNull().default(true),
+  validFrom: date('valid_from', { mode: 'string' }),
+  validTo: date('valid_to', { mode: 'string' }),
+  ...tracking,
+});
+
+export const workflowDef = core.table('workflow_def', {
+  id: uuid('id').primaryKey(),
+  companyId: uuid('company_id').notNull(),
+  entity: text('entity').notNull(),
+  code: text('code').notNull(),
+  name: text('name').notNull(),
+  appliesWhen: jsonb('applies_when'),
+  definition: jsonb('definition').notNull(),
+  isActive: boolean('is_active').notNull().default(true),
+  ...tracking,
+});
+
+export const workflowInstance = core.table('workflow_instance', {
+  id: uuid('id').primaryKey(),
+  companyId: uuid('company_id').notNull(),
+  workflowDefId: uuid('workflow_def_id').notNull(),
+  entity: text('entity').notNull(),
+  recordId: uuid('record_id').notNull(),
+  state: text('state').notNull(),
+  createdAt: ts('created_at').notNull().defaultNow(),
+  updatedAt: ts('updated_at').notNull().defaultNow(),
+});
+
+export const workflowLog = core.table('workflow_log', {
+  id: uuid('id').primaryKey(),
+  companyId: uuid('company_id').notNull(),
+  instanceId: uuid('instance_id').notNull(),
+  transition: text('transition'),
+  fromState: text('from_state'),
+  toState: text('to_state').notNull(),
+  userId: uuid('user_id'),
+  comment: text('comment'),
+  at: ts('at').notNull().defaultNow(),
+});
+
+export interface ApprovalStep {
+  role: string;
+  label?: string;
+  status: 'pending' | 'approved' | 'rejected';
+  decidedBy?: string;
+  decidedAt?: string;
+  comment?: string;
+}
+
+export const approvalRequest = core.table('approval_request', {
+  id: uuid('id').primaryKey(),
+  companyId: uuid('company_id').notNull(),
+  instanceId: uuid('instance_id').notNull(),
+  entity: text('entity').notNull(),
+  recordId: uuid('record_id').notNull(),
+  transition: text('transition').notNull(),
+  status: text('status').$type<'pending' | 'approved' | 'rejected' | 'cancelled'>().notNull().default('pending'),
+  steps: jsonb('steps').$type<ApprovalStep[]>().notNull(),
+  currentStep: integer('current_step').notNull().default(0),
+  requestedBy: uuid('requested_by'),
+  comment: text('comment'),
+  createdAt: ts('created_at').notNull().defaultNow(),
+  resolvedAt: ts('resolved_at'),
+});
+
+export const rule = core.table('rule', {
+  id: uuid('id').primaryKey(),
+  companyId: uuid('company_id').notNull(),
+  entity: text('entity').notNull(),
+  trigger: text('trigger').notNull(),
+  name: text('name').notNull(),
+  description: text('description'),
+  condition: jsonb('condition'),
+  actions: jsonb('actions').$type<unknown[]>().notNull(),
+  priority: integer('priority').notNull().default(100),
+  stopProcessing: boolean('stop_processing').notNull().default(false),
+  isActive: boolean('is_active').notNull().default(true),
+  ...tracking,
+  ...softDelete,
+});
+
+export const template = core.table('template', {
+  id: uuid('id').primaryKey(),
+  companyId: uuid('company_id').notNull(),
+  entity: text('entity').notNull(),
+  documentTypeId: uuid('document_type_id'),
+  code: text('code').notNull(),
+  name: text('name').notNull(),
+  locale: text('locale').notNull().default('es-EC'),
+  engine: text('engine').notNull().default('handlebars'),
+  content: text('content').notNull(),
+  css: text('css').notNull().default(''),
+  paper: jsonb('paper').$type<{ size: string; orientation: 'portrait' | 'landscape' }>().notNull(),
+  isDefault: boolean('is_default').notNull().default(false),
+  ...tracking,
+  ...softDelete,
+});
+
+export const templateVersion = core.table('template_version', {
+  id: uuid('id').primaryKey(),
+  companyId: uuid('company_id').notNull(),
+  templateId: uuid('template_id').notNull(),
+  version: integer('version').notNull(),
+  content: text('content').notNull(),
+  css: text('css').notNull(),
+  createdAt: ts('created_at').notNull().defaultNow(),
+  createdBy: uuid('created_by'),
+});
+
+export const attachment = core.table('attachment', {
+  id: uuid('id').primaryKey(),
+  companyId: uuid('company_id').notNull(),
+  entity: text('entity').notNull(),
+  recordId: uuid('record_id').notNull(),
+  storageKey: text('storage_key').notNull(),
+  filename: text('filename').notNull(),
+  mime: text('mime').notNull(),
+  size: bigint('size', { mode: 'number' }).notNull(),
+  checksum: text('checksum').notNull(),
+  uploadedBy: uuid('uploaded_by'),
+  createdAt: ts('created_at').notNull().defaultNow(),
+  deletedAt: ts('deleted_at'),
+  deletedBy: uuid('deleted_by'),
+});
+
+export const notification = core.table('notification', {
+  id: uuid('id').primaryKey(),
+  companyId: uuid('company_id').notNull(),
+  userId: uuid('user_id').notNull(),
+  kind: text('kind').notNull(),
+  title: text('title').notNull(),
+  body: text('body'),
+  link: text('link'),
+  readAt: ts('read_at'),
+  createdAt: ts('created_at').notNull().defaultNow(),
+});
+
+export const webhookSubscription = core.table('webhook_subscription', {
+  id: uuid('id').primaryKey(),
+  companyId: uuid('company_id').notNull(),
+  name: text('name').notNull(),
+  url: text('url').notNull(),
+  events: text('events').array().notNull(),
+  secret: text('secret').notNull(),
+  isActive: boolean('is_active').notNull().default(true),
+  ...tracking,
+  ...softDelete,
+});
+
+export const webhookDelivery = core.table('webhook_delivery', {
+  id: uuid('id').primaryKey(),
+  companyId: uuid('company_id').notNull(),
+  subscriptionId: uuid('subscription_id').notNull(),
+  eventId: uuid('event_id').notNull(),
+  eventType: text('event_type').notNull(),
+  payload: jsonb('payload').notNull(),
+  status: text('status').$type<'pending' | 'delivered' | 'failed'>().notNull().default('pending'),
+  attempts: integer('attempts').notNull().default(0),
+  responseCode: integer('response_code'),
+  lastError: text('last_error'),
+  nextRetryAt: ts('next_retry_at').notNull().defaultNow(),
+  deliveredAt: ts('delivered_at'),
+  createdAt: ts('created_at').notNull().defaultNow(),
+});
+
+export const apiKey = core.table('api_key', {
+  id: uuid('id').primaryKey(),
+  companyId: uuid('company_id').notNull(),
+  name: text('name').notNull(),
+  prefix: text('prefix').notNull(),
+  keyHash: text('key_hash').notNull(),
+  permissions: text('permissions').array().notNull(),
+  expiresAt: ts('expires_at'),
+  lastUsedAt: ts('last_used_at'),
+  revokedAt: ts('revoked_at'),
+  createdAt: ts('created_at').notNull().defaultNow(),
+  createdBy: uuid('created_by'),
+});
+
 export const coreSchema = {
   currency, moduleTable, permission, plan, planModule, tenant, company, branch, warehouse, companyModule,
   userAccount, userCompany, refreshToken, role, rolePermission, userRole, party, partyRole, partyAddress,
   partyContact, exchangeRate, tax, taxGroup, taxGroupItem, parameter, outboxEvent, eventConsumption, auditLog,
+  customFieldDef, documentType, documentSeries, workflowDef, workflowInstance, workflowLog, approvalRequest, rule,
+  template, templateVersion, attachment, notification, webhookSubscription, webhookDelivery, apiKey,
 };

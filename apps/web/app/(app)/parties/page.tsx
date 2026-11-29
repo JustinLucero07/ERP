@@ -1,16 +1,21 @@
 'use client';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Plus, Search } from 'lucide-react';
+import { Paperclip, Plus, Printer, Search } from 'lucide-react';
+import { useSearchParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
-import { useState } from 'react';
+import { Suspense, useState } from 'react';
+import { AttachmentsPanel } from '@/components/attachments';
 import { AuditTimeline } from '@/components/audit-timeline';
+import { CustomFieldInputs, formatCustom } from '@/components/custom-fields';
+import { WorkflowPanel } from '@/components/workflow-panel';
 import { Button } from '@/components/ui/button';
 import { Field, Input, Select, Textarea } from '@/components/ui/field';
 import { Alert, Badge, EmptyState, PageHeader, Spinner } from '@/components/ui/misc';
 import { Sheet } from '@/components/ui/sheet';
-import { DataTable } from '@/components/ui/table';
+import { type Column, DataTable } from '@/components/ui/table';
 import { useToast } from '@/components/ui/toast';
-import { del, get, patch, post } from '@/lib/api';
+import { ApiError, del, get, openFile, patch, post } from '@/lib/api';
+import { type CustomFieldDef, useEntityMeta } from '@/lib/meta';
 import { useSession } from '@/lib/session';
 import type { Page, Party } from '@/lib/types';
 import { useErrorText } from '@/lib/use-error-text';
@@ -18,22 +23,40 @@ import { useForm } from '@/lib/use-form';
 import { cn } from '@/lib/utils';
 
 const ID_TYPES = ['tax_id', 'national_id', 'passport', 'foreign_id', 'final_consumer'] as const;
+const ENTITY = 'core.party';
+type Tone = 'neutral' | 'primary' | 'ok' | 'warn' | 'danger';
+type PartyRow = Party & { code: string | null; custom: Record<string, unknown>; workflowState: { code: string; label: string; color: Tone } | null };
 
-export default function PartiesPage() {
+function PartiesPage() {
   const t = useTranslations();
   const { can } = useSession();
+  const params = useSearchParams();
+  const meta = useEntityMeta(ENTITY);
   const [q, setQ] = useState('');
   const [role, setRole] = useState('');
-  const [selected, setSelected] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string | null>(params.get('id'));
   const [creating, setCreating] = useState(false);
   const roles = useQuery({ queryKey: ['party-roles'], queryFn: () => get<string[]>('/parties/roles') });
   const list = useInfiniteQuery({
     queryKey: ['parties', q, role],
-    queryFn: ({ pageParam }) => get<Page<Party>>('/parties', { q, role, cursor: pageParam, limit: 50 }),
+    queryFn: ({ pageParam }) => get<Page<PartyRow>>('/parties', { q, role, cursor: pageParam, limit: 50 }),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (last) => last.nextCursor ?? undefined,
   });
   const rows = list.data?.pages.flatMap((p) => p.items) ?? [];
+  const listCustom = (meta.data?.customFields ?? []).filter((f) => f.visibleInList);
+  const hasCodes = rows.some((r) => r.code);
+  const hasWorkflow = rows.some((r) => r.workflowState);
+
+  const columns: Column<PartyRow>[] = [
+    ...(hasCodes ? [{ key: 'code', header: 'Código', cell: (p: PartyRow) => <span className="num text-ink-soft">{p.code ?? '—'}</span>, className: 'w-28' }] : []),
+    { key: 'name', header: 'Nombre', cell: (p) => <><span className="font-medium">{p.legalName}</span>{p.tradeName && <span className="ml-2 text-ink-faint">{p.tradeName}</span>}</> },
+    { key: 'id', header: 'Identificación', cell: (p) => <span className="num">{p.idNumber}</span>, className: 'w-40' },
+    { key: 'roles', header: 'Rol', cell: (p) => <span className="flex gap-1">{p.roles.map((r) => <Badge key={r}>{t(`partyRole.${r}`)}</Badge>)}</span> },
+    ...listCustom.map((f) => ({ key: `cf.${f.key}`, header: f.label.es ?? f.key, cell: (p: PartyRow) => formatCustom(f, p.custom?.[f.key]) })),
+    ...(hasWorkflow ? [{ key: 'wf', header: 'Aprobación', cell: (p: PartyRow) => (p.workflowState ? <Badge tone={p.workflowState.color}>{p.workflowState.label}</Badge> : null), className: 'w-32' }] : []),
+    { key: 'status', header: 'Estado', cell: (p) => <Badge tone={p.status === 'active' ? 'ok' : p.status === 'blocked' ? 'danger' : 'neutral'}>{t(`status.${p.status}`)}</Badge>, className: 'w-28' },
+  ];
 
   return (
     <>
@@ -62,27 +85,28 @@ export default function PartiesPage() {
           selectedId={selected}
           onRowClick={(r) => setSelected(r.id)}
           empty={<EmptyState title={q || role ? 'Sin resultados' : 'Aún no hay terceros'}>{q || role ? 'Pruebe con otra búsqueda o quite el filtro.' : 'Registre su primer cliente o proveedor con el botón Nuevo tercero.'}</EmptyState>}
-          columns={[
-            { key: 'name', header: 'Nombre', cell: (p) => <><span className="font-medium">{p.legalName}</span>{p.tradeName && <span className="ml-2 text-ink-faint">{p.tradeName}</span>}</> },
-            { key: 'id', header: 'Identificación', cell: (p) => <span className="num">{p.idNumber}</span>, className: 'w-44' },
-            { key: 'roles', header: 'Rol', cell: (p) => <span className="flex gap-1">{p.roles.map((r) => <Badge key={r}>{t(`partyRole.${r}`)}</Badge>)}</span> },
-            { key: 'email', header: 'Correo', cell: (p) => p.email ?? <span className="text-ink-faint">—</span> },
-            { key: 'status', header: 'Estado', cell: (p) => <Badge tone={p.status === 'active' ? 'ok' : p.status === 'blocked' ? 'danger' : 'neutral'}>{t(`status.${p.status}`)}</Badge>, className: 'w-28' },
-          ]}
+          columns={columns}
         />
       )}
       {list.hasNextPage && <Button variant="secondary" className="mt-3" onClick={() => list.fetchNextPage()} disabled={list.isFetchingNextPage}>Cargar más</Button>}
-      <PartyForm open={creating} onClose={() => setCreating(false)} roles={roles.data ?? []} onSaved={(id) => { setCreating(false); setSelected(id); }} />
-      {selected && <PartyDetail id={selected} roles={roles.data ?? []} onClose={() => setSelected(null)} />}
+      <PartyForm open={creating} onClose={() => setCreating(false)} roles={roles.data ?? []} customDefs={meta.data?.customFields ?? []} onSaved={(id) => { setCreating(false); setSelected(id); }} />
+      {selected && <PartyDetail id={selected} roles={roles.data ?? []} customDefs={meta.data?.customFields ?? []} onClose={() => setSelected(null)} />}
     </>
   );
 }
 
-function emptyParty() {
-  return { kind: 'organization' as 'person' | 'organization', idType: 'tax_id', idNumber: '', legalName: '', tradeName: '', email: '', phone: '', website: '', notes: '', status: 'active', roles: ['customer'] as string[], version: undefined as number | undefined };
+export default function Page() {
+  return <Suspense><PartiesPage /></Suspense>;
 }
 
-function PartyFields({ form, roles, editing }: { form: ReturnType<typeof useForm<ReturnType<typeof emptyParty>>>; roles: string[]; editing: boolean }) {
+function emptyParty() {
+  return {
+    kind: 'organization' as 'person' | 'organization', idType: 'tax_id', idNumber: '', legalName: '', tradeName: '', email: '', phone: '',
+    website: '', notes: '', status: 'active', roles: ['customer'] as string[], custom: {} as Record<string, unknown>, version: undefined as number | undefined,
+  };
+}
+
+function PartyFields({ form, roles, editing, customDefs }: { form: ReturnType<typeof useForm<ReturnType<typeof emptyParty>>>; roles: string[]; editing: boolean; customDefs: CustomFieldDef[] }) {
   const t = useTranslations();
   const { values: v, set, errors } = form;
   const [idCheck, setIdCheck] = useState<{ valid: boolean; message?: string; warnings: string[] } | null>(null);
@@ -137,22 +161,23 @@ function PartyFields({ form, roles, editing }: { form: ReturnType<typeof useForm
         </Field>
       )}
       <Field label="Notas" className="col-span-2">{(p) => <Textarea {...p} value={v.notes} onChange={(e) => set('notes', e.target.value)} />}</Field>
+      <CustomFieldInputs defs={customDefs} values={v.custom} onChange={(c) => set('custom', c)} errors={errors} />
     </div>
   );
 }
 
 const nullIfEmpty = (o: Record<string, unknown>) => Object.fromEntries(Object.entries(o).map(([k, val]) => [k, val === '' ? null : val]));
 
-function PartyForm({ open, onClose, roles, onSaved }: { open: boolean; onClose(): void; roles: string[]; onSaved(id: string): void }) {
+function PartyForm({ open, onClose, roles, customDefs, onSaved }: { open: boolean; onClose(): void; roles: string[]; customDefs: CustomFieldDef[]; onSaved(id: string): void }) {
   const form = useForm(emptyParty());
   const qc = useQueryClient();
   const toast = useToast();
   const errorText = useErrorText();
   const save = () => form.submit(async (v) => {
-    const { version: _, status: __, ...body } = v;
-    const created = await post<Party>('/parties', nullIfEmpty(body));
+    const { version: _, status: __, custom, ...body } = v;
+    const created = await post<Party>('/parties', { ...nullIfEmpty(body), custom });
     await qc.invalidateQueries({ queryKey: ['parties'] });
-    toast(created.warnings?.length ? `Tercero creado. Atención: ${created.warnings[0]}` : 'Tercero creado');
+    toast(created.warnings?.length ? `Tercero creado. Atención: ${created.warnings.join(' · ')}` : 'Tercero creado');
     form.setValues(emptyParty());
     onSaved(created.id);
   }, errorText);
@@ -161,60 +186,70 @@ function PartyForm({ open, onClose, roles, onSaved }: { open: boolean; onClose()
     <Sheet open={open} onClose={onClose} title="Nuevo tercero" description="La identificación se valida con las reglas del país de la empresa."
       footer={<><Button variant="secondary" onClick={onClose}>Cancelar</Button><Button onClick={save} disabled={form.submitting}>Crear tercero</Button></>}>
       {form.formError && <div className="mb-3"><Alert>{form.formError}</Alert></div>}
-      <PartyFields form={form} roles={roles} editing={false} />
+      <PartyFields form={form} roles={roles} editing={false} customDefs={customDefs} />
     </Sheet>
   );
 }
 
-function PartyDetail({ id, roles, onClose }: { id: string; roles: string[]; onClose(): void }) {
+function PartyDetail({ id, roles, customDefs, onClose }: { id: string; roles: string[]; customDefs: CustomFieldDef[]; onClose(): void }) {
   const t = useTranslations();
   const { can } = useSession();
   const qc = useQueryClient();
   const toast = useToast();
   const errorText = useErrorText();
-  const [tab, setTab] = useState<'data' | 'addresses' | 'contacts' | 'history'>('data');
-  const party = useQuery({ queryKey: ['party', id], queryFn: () => get<Party>(`/parties/${id}`) });
+  const [tab, setTab] = useState<'data' | 'addresses' | 'contacts' | 'files' | 'history'>('data');
+  const party = useQuery({ queryKey: ['party', id], queryFn: () => get<PartyRow>(`/parties/${id}`) });
   const form = useForm(emptyParty());
   const [loadedVersion, setLoadedVersion] = useState<number | null>(null);
   if (party.data && loadedVersion !== party.data.version) {
     const p = party.data;
-    form.setValues({ ...emptyParty(), ...Object.fromEntries(Object.entries(p).map(([k, val]) => [k, val ?? ''])), roles: p.roles, version: p.version } as never);
+    form.setValues({ ...emptyParty(), ...Object.fromEntries(Object.entries(p).map(([k, val]) => [k, val ?? ''])), roles: p.roles, custom: p.custom ?? {}, version: p.version } as never);
     setLoadedVersion(p.version);
   }
   const refresh = async (data?: Party) => {
     if (data) qc.setQueryData(['party', id], data);
+    else await qc.invalidateQueries({ queryKey: ['party', id] });
     await qc.invalidateQueries({ queryKey: ['parties'] });
     await qc.invalidateQueries({ queryKey: ['audit', 'core.party', id] });
   };
   const save = () => form.submit(async (v) => {
-    const { roles: _, ...body } = v;
-    const updated = await patch<Party>(`/parties/${id}`, nullIfEmpty(body));
+    const { roles: _, custom, ...body } = v;
+    const updated = await patch<Party>(`/parties/${id}`, { ...nullIfEmpty(body), custom });
     await refresh(updated);
-    toast('Cambios guardados');
+    toast(updated.warnings?.length ? `Cambios guardados. Atención: ${updated.warnings.join(' · ')}` : 'Cambios guardados');
   }, errorText);
   const toggleRole = async (r: string, on: boolean) => {
     try {
       await refresh(on ? await post<Party>(`/parties/${id}/roles`, { roleCode: r }) : await del<Party>(`/parties/${id}/roles/${r}`));
-    } catch (e) { toast(errorText(e as never), 'danger'); }
+    } catch (e) { toast(errorText(e as ApiError), 'danger'); }
   };
   const remove = async () => {
     if (!confirm('¿Eliminar este tercero? Dejará de aparecer en las búsquedas. El historial se conserva.')) return;
-    try { await del(`/parties/${id}`); await refresh(); toast('Tercero eliminado'); onClose(); } catch (e) { toast(errorText(e as never), 'danger'); }
+    try { await del(`/parties/${id}`); await refresh(); toast('Tercero eliminado'); onClose(); } catch (e) { toast(errorText(e as ApiError), 'danger'); }
+  };
+  const print = async () => {
+    try { await openFile(`/records/${ENTITY}/${id}/print`); } catch (e) { toast(e instanceof ApiError ? errorText(e) : 'No se pudo generar el PDF', 'danger'); }
   };
   const editable = can('core.party.write');
+  const p = party.data;
 
   return (
-    <Sheet open onClose={onClose} wide title={party.data?.legalName ?? 'Tercero'} description={party.data ? `${t(`idType.${party.data.idType}`)} ${party.data.idNumber}` : undefined}
+    <Sheet open onClose={onClose} wide title={p?.legalName ?? 'Tercero'}
+      description={p ? `${p.code ? `${p.code} · ` : ''}${t(`idType.${p.idType}`)} ${p.idNumber}` : undefined}
       footer={tab === 'data' && editable ? <>
         {can('core.party.delete') && <Button variant="danger" className="mr-auto" onClick={remove}>Eliminar</Button>}
+        <Button variant="secondary" onClick={print}><Printer className="size-4" />Imprimir</Button>
         <Button onClick={save} disabled={form.submitting}>Guardar cambios</Button>
       </> : undefined}>
-      {!party.data ? <Spinner /> : (
+      {!p ? <Spinner /> : (
         <>
+          <WorkflowPanel entity={ENTITY} recordId={id} onChanged={() => refresh()} />
           <div className="mb-4 flex gap-1 border-b border-line" role="tablist">
-            {([['data', 'Datos'], ['addresses', `Direcciones (${party.data.addresses?.length ?? 0})`], ['contacts', `Contactos (${party.data.contacts?.length ?? 0})`], ['history', 'Historial']] as const).map(([k, label]) => (
+            {([['data', 'Datos'], ['addresses', `Direcciones (${p.addresses?.length ?? 0})`], ['contacts', `Contactos (${p.contacts?.length ?? 0})`], ['files', 'Archivos'], ['history', 'Historial']] as const).map(([k, label]) => (
               <button key={k} role="tab" type="button" aria-selected={tab === k} onClick={() => setTab(k)}
-                className={cn('-mb-px border-b-2 px-3 py-2 text-base', tab === k ? 'border-primary font-medium text-ink' : 'border-transparent text-ink-soft hover:text-ink')}>{label}</button>
+                className={cn('-mb-px border-b-2 px-3 py-2 text-base', tab === k ? 'border-primary font-medium text-ink' : 'border-transparent text-ink-soft hover:text-ink')}>
+                {k === 'files' && <Paperclip className="mr-1 inline size-3.5" />}{label}
+              </button>
             ))}
           </div>
           {tab === 'data' && (
@@ -224,15 +259,16 @@ function PartyDetail({ id, roles, onClose }: { id: string; roles: string[]; onCl
                 <span className="text-sm text-ink-soft">Roles:</span>
                 {roles.map((r) => (
                   <label key={r} className="inline-flex items-center gap-1.5 text-base">
-                    <input type="checkbox" className="accent-primary" disabled={!editable} checked={party.data!.roles.includes(r)} onChange={(e) => void toggleRole(r, e.target.checked)} />{t(`partyRole.${r}`)}
+                    <input type="checkbox" className="accent-primary" disabled={!editable} checked={p.roles.includes(r)} onChange={(e) => void toggleRole(r, e.target.checked)} />{t(`partyRole.${r}`)}
                   </label>
                 ))}
               </div>
-              <fieldset disabled={!editable}><PartyFields form={form} roles={roles} editing /></fieldset>
+              <fieldset disabled={!editable}><PartyFields form={form} roles={roles} editing customDefs={customDefs} /></fieldset>
             </>
           )}
-          {tab === 'addresses' && <AddressList party={party.data} editable={editable} onChange={refresh} />}
-          {tab === 'contacts' && <ContactList party={party.data} editable={editable} onChange={refresh} />}
+          {tab === 'addresses' && <AddressList party={p} editable={editable} onChange={refresh} />}
+          {tab === 'contacts' && <ContactList party={p} editable={editable} onChange={refresh} />}
+          {tab === 'files' && <AttachmentsPanel entity={ENTITY} recordId={id} editable={editable} />}
           {tab === 'history' && <AuditTimeline table="core.party" recordId={id} />}
         </>
       )}

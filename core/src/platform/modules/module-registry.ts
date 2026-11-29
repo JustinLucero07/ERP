@@ -63,8 +63,9 @@ export class ModuleRegistry {
     return this.ordered.filter((m) => m.alwaysEnabled).map((m) => m.code);
   }
 
+  /** Subscribers of an event type, including wildcard (`*`) subscribers. */
   subscribers(event: string, mode: SubscriptionMode): RegisteredSubscriber[] {
-    return (this.subscribersByEvent.get(event) ?? []).filter((s) => s.mode === mode);
+    return [...(this.subscribersByEvent.get(event) ?? []), ...(this.subscribersByEvent.get('*') ?? [])].filter((s) => s.mode === mode);
   }
 
   subscriber(name: string): RegisteredSubscriber | undefined {

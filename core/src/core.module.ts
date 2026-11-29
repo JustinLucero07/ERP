@@ -5,7 +5,23 @@ import { AuthService } from './auth/auth.service.js';
 import { FinanceController } from './finance/finance.controller.js';
 import { FinanceService } from './finance/finance.service.js';
 import { HealthController } from './health/health.controller.js';
+import { ApiKeysService } from './integrations/api-keys.service.js';
+import { EventsAdminService } from './integrations/events-admin.service.js';
+import { IntegrationsController } from './integrations/integrations.controller.js';
+import { WebhookFanoutHandler, WebhooksService } from './integrations/webhooks.service.js';
+import { AttachmentsService } from './metadata/attachments.service.js';
+import { CustomFieldsService } from './metadata/custom-fields.service.js';
+import { EntityHooks } from './metadata/entity-hooks.service.js';
+import { EntityRegistry } from './metadata/entity-registry.js';
+import { MetadataController } from './metadata/metadata.controller.js';
+import { NotificationsService } from './metadata/notifications.service.js';
+import { NumberingService } from './metadata/numbering.service.js';
+import { RulesService } from './metadata/rules.service.js';
+import { createStorage, OBJECT_STORAGE } from './metadata/storage.js';
+import { TemplatesService } from './metadata/templates.service.js';
+import { WorkflowService } from './metadata/workflow.service.js';
 import { MetaController } from './meta/meta.controller.js';
+import { MailService } from './metadata/mail.service.js';
 import { BranchesService } from './organization/branches.service.js';
 import { CompaniesService } from './organization/companies.service.js';
 import { CompanyModulesService } from './organization/company-modules.service.js';
@@ -15,6 +31,8 @@ import { ParametersService } from './parameters/parameters.service.js';
 import { GenericTaxIdValidator } from './parties/generic-tax-id.validator.js';
 import { PartiesController } from './parties/parties.controller.js';
 import { PartiesService } from './parties/parties.service.js';
+import { APP_CONFIG, type AppConfig } from './platform/config.js';
+import { API_KEY_VERIFIER } from './platform/http/auth.guard.js';
 import { RolesService } from './security/roles.service.js';
 import { SecurityController } from './security/security.controller.js';
 import { UsersService } from './security/users.service.js';
@@ -22,14 +40,23 @@ import { UsersService } from './security/users.service.js';
 const services = [
   AuthService, CompaniesService, CompanyModulesService, BranchesService, UsersService, RolesService, PartiesService,
   FinanceService, ParametersService, AuditService, GenericTaxIdValidator,
+  // metadata engine
+  EntityRegistry, CustomFieldsService, NotificationsService, RulesService, NumberingService, WorkflowService, EntityHooks,
+  TemplatesService, AttachmentsService, MailService,
+  // integrations
+  WebhooksService, WebhookFanoutHandler, ApiKeysService, EventsAdminService,
 ];
 
 @Module({
   controllers: [
     HealthController, AuthController, OrganizationController, SecurityController, PartiesController, FinanceController,
-    ParametersController, AuditController, MetaController,
+    ParametersController, AuditController, MetaController, MetadataController, IntegrationsController,
   ],
-  providers: services,
-  exports: services,
+  providers: [
+    ...services,
+    { provide: OBJECT_STORAGE, useFactory: (config: AppConfig) => createStorage(config), inject: [APP_CONFIG] },
+    { provide: API_KEY_VERIFIER, useExisting: ApiKeysService },
+  ],
+  exports: [...services, OBJECT_STORAGE, API_KEY_VERIFIER],
 })
 export class CoreModule {}

@@ -1,5 +1,7 @@
 {
-  "app": { "name": "ERP" },
+  "app": {
+    "name": "ERP"
+  },
   "menu": {
     "home": "Inicio",
     "parties": "Terceros",
@@ -13,17 +15,90 @@
     "currencies": "Monedas",
     "taxes": "Impuestos",
     "parameters": "Parámetros",
-    "audit": "Auditoría"
+    "audit": "Auditoría",
+    "approvals": "Aprobaciones",
+    "customize": "Personalización",
+    "customFields": "Campos personalizados",
+    "documentTypes": "Documentos y numeración",
+    "workflows": "Flujos de aprobación",
+    "rules": "Reglas",
+    "templates": "Plantillas de impresión",
+    "integrations": "Integraciones",
+    "inventory": "Inventario",
+    "products": "Productos",
+    "stock": "Existencias",
+    "kardex": "Kardex",
+    "adjustments": "Ajustes",
+    "transfers": "Transferencias",
+    "counts": "Tomas físicas",
+    "valuation": "Valorización",
+    "inventoryConfig": "Unidades y categorías",
+    "purchasing": "Compras",
+    "purchaseRequests": "Solicitudes",
+    "purchaseOrders": "Órdenes de compra",
+    "receipts": "Recepciones",
+    "supplierInvoices": "Facturas de proveedor",
+    "supplierPayments": "Pagos",
+    "payables": "Cuentas por pagar"
   },
-  "partyRole": { "customer": "Cliente", "supplier": "Proveedor", "employee": "Empleado", "other": "Otro", "patient": "Paciente", "tenant": "Inquilino" },
-  "idType": { "tax_id": "RUC / Id. fiscal", "national_id": "Cédula", "passport": "Pasaporte", "foreign_id": "Id. del exterior", "final_consumer": "Consumidor final" },
-  "status": { "active": "Activo", "inactive": "Inactivo", "blocked": "Bloqueado", "disabled": "Deshabilitado" },
-  "taxKind": { "vat": "IVA", "excise": "ICE / consumos especiales", "withholding_income": "Retención en la fuente", "withholding_vat": "Retención de IVA", "other": "Otro" },
-  "warehouseKind": { "storage": "Almacenamiento", "store": "Tienda", "transit": "Tránsito", "production": "Producción", "quarantine": "Cuarentena", "virtual": "Virtual" },
-  "scope": { "company": "Toda la empresa", "branch": "Sucursal", "warehouse": "Bodega" },
-  "action": { "insert": "Creó", "update": "Modificó", "delete": "Eliminó" },
-  "permAction": { "read": "Ver", "write": "Crear y editar", "delete": "Eliminar", "manage": "Administrar" },
-  "module": { "core": "Núcleo", "loc-ec": "Localización Ecuador" },
+  "partyRole": {
+    "customer": "Cliente",
+    "supplier": "Proveedor",
+    "employee": "Empleado",
+    "other": "Otro",
+    "patient": "Paciente",
+    "tenant": "Inquilino"
+  },
+  "idType": {
+    "tax_id": "RUC / Id. fiscal",
+    "national_id": "Cédula",
+    "passport": "Pasaporte",
+    "foreign_id": "Id. del exterior",
+    "final_consumer": "Consumidor final"
+  },
+  "status": {
+    "active": "Activo",
+    "inactive": "Inactivo",
+    "blocked": "Bloqueado",
+    "disabled": "Deshabilitado"
+  },
+  "taxKind": {
+    "vat": "IVA",
+    "excise": "ICE / consumos especiales",
+    "withholding_income": "Retención en la fuente",
+    "withholding_vat": "Retención de IVA",
+    "other": "Otro"
+  },
+  "warehouseKind": {
+    "storage": "Almacenamiento",
+    "store": "Tienda",
+    "transit": "Tránsito",
+    "production": "Producción",
+    "quarantine": "Cuarentena",
+    "virtual": "Virtual"
+  },
+  "scope": {
+    "company": "Toda la empresa",
+    "branch": "Sucursal",
+    "warehouse": "Bodega"
+  },
+  "action": {
+    "insert": "Creó",
+    "update": "Modificó",
+    "delete": "Eliminó"
+  },
+  "permAction": {
+    "read": "Ver",
+    "write": "Crear y editar",
+    "delete": "Eliminar",
+    "manage": "Administrar"
+  },
+  "module": {
+    "core": "Núcleo",
+    "loc-ec": "Localización Ecuador",
+    "inventory": "Inventario",
+    "purchasing": "Compras"
+  },
   "errors": {
     "INVALID_CREDENTIALS": "Correo o contraseña incorrectos.",
     "ACCOUNT_LOCKED": "La cuenta está bloqueada por varios intentos fallidos. Intente en 15 minutos.",
@@ -35,6 +110,92 @@
     "PRIVILEGE_ESCALATION": "No puede otorgar permisos que usted no tiene.",
     "MODULE_DISABLED": "Este módulo no está activo para la empresa.",
     "COMPANY_REQUIRED": "Seleccione una empresa para continuar.",
-    "NETWORK": "No se pudo conectar con el servidor. Revise su conexión."
+    "NETWORK": "No se pudo conectar con el servidor. Revise su conexión.",
+    "APPROVAL_PENDING": "Ya hay una aprobación pendiente para este registro.",
+    "SELF_APPROVAL": "No puede aprobar una solicitud que usted mismo hizo.",
+    "COMMENT_REQUIRED": "Escriba un comentario para continuar.",
+    "TRANSITION_NOT_ALLOWED": "Esta acción ya no está disponible. Recargue para ver el estado actual.",
+    "PDF_UNAVAILABLE": "El servicio de PDF no está disponible. Revise que Gotenberg esté en marcha.",
+    "NO_TEMPLATE": "No hay una plantilla de impresión para este registro. Créela en Personalización › Plantillas.",
+    "NO_SERIES": "Falta una serie predeterminada y activa para este documento.",
+    "FILE_TOO_LARGE": "El archivo es demasiado grande.",
+    "DOCUMENT_LOCKED": "El documento está contabilizado y no se puede modificar. Anúlelo si es necesario.",
+    "NOT_DRAFT": "Solo se pueden editar documentos en borrador."
+  },
+  "fieldType": {
+    "text": "Texto corto",
+    "long_text": "Texto largo",
+    "number": "Número",
+    "money": "Importe",
+    "date": "Fecha",
+    "datetime": "Fecha y hora",
+    "boolean": "Sí / No",
+    "select": "Lista de opciones",
+    "multiselect": "Varias opciones",
+    "file": "Archivo",
+    "relation": "Relación con otro registro"
+  },
+  "entity": {
+    "core_party": "Terceros",
+    "core_company": "Empresa",
+    "core_branch": "Sucursales",
+    "core_warehouse": "Bodegas",
+    "core_user_account": "Usuarios",
+    "core_role": "Roles",
+    "core_tax": "Impuestos",
+    "inventory_product": "Productos",
+    "purchasing_order": "Órdenes de compra",
+    "purchasing_invoice": "Facturas de proveedor"
+  },
+  "docStatus": {
+    "draft": "Borrador",
+    "posted": "Contabilizado",
+    "voided": "Anulado",
+    "submitted": "Enviada",
+    "approved": "Aprobada",
+    "rejected": "Rechazada",
+    "ordered": "Convertida en orden",
+    "cancelled": "Anulada",
+    "partially_received": "Recibida parcialmente",
+    "received": "Recibida",
+    "closed": "Cerrada"
+  },
+  "productType": {
+    "stockable": "Inventariable",
+    "consumable": "Consumible",
+    "service": "Servicio",
+    "kit": "Kit"
+  },
+  "tracking": {
+    "none": "Sin control",
+    "lot": "Por lote",
+    "serial": "Por número de serie"
+  },
+  "adjReason": {
+    "opening": "Saldo inicial",
+    "adjustment": "Ajuste",
+    "damage": "Daño o pérdida",
+    "expiry": "Caducidad",
+    "count": "Toma física",
+    "other": "Otro"
+  },
+  "payMethod": {
+    "cash": "Efectivo",
+    "transfer": "Transferencia",
+    "check": "Cheque",
+    "card": "Tarjeta",
+    "other": "Otro"
+  },
+  "moveReason": {
+    "receipt": "Compra",
+    "receipt_void": "Anulación de compra",
+    "adjustment": "Ajuste",
+    "transfer": "Transferencia",
+    "count": "Toma física",
+    "delivery": "Venta",
+    "delivery_void": "Anulación de venta",
+    "production": "Producción",
+    "consumption": "Consumo",
+    "other": "Otro"
   }
 }

@@ -79,3 +79,39 @@ export const post = <T>(path: string, body: unknown = {}) => api<T>(path, { meth
 export const patch = <T>(path: string, body: unknown) => api<T>(path, { method: 'PATCH', body });
 export const put = <T>(path: string, body: unknown) => api<T>(path, { method: 'PUT', body });
 export const del = <T>(path: string) => api<T>(path, { method: 'DELETE' });
+
+/** Binary request (uploads/downloads) with the same auth + refresh behaviour. */
+export async function apiBinary(path: string, opts: { method?: string; body?: BodyInit; contentType?: string; json?: unknown } = {}): Promise<Response> {
+  const send = () => fetch(`/api/v1${path}`, {
+    method: opts.method ?? 'GET',
+    credentials: 'same-origin',
+    headers: {
+      ...(opts.json !== undefined ? { 'content-type': 'application/json' } : opts.contentType ? { 'content-type': opts.contentType } : {}),
+      ...(accessToken ? { authorization: `Bearer ${accessToken}` } : {}),
+    },
+    body: opts.json !== undefined ? JSON.stringify(opts.json) : opts.body,
+  });
+  let res = await send();
+  if (res.status === 401 && (await refreshSession())) res = await send();
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}));
+    const e = data?.error ?? {};
+    throw new ApiError(res.status, e.code ?? `HTTP_${res.status}`, e.message ?? res.statusText, e.details);
+  }
+  return res;
+}
+
+/** Opens a PDF/file from the API in a new tab (or downloads it). */
+export async function openFile(path: string, opts: { method?: string; json?: unknown; download?: string } = {}) {
+  const res = await apiBinary(path, { method: opts.method, json: opts.json });
+  const url = URL.createObjectURL(await res.blob());
+  if (opts.download) {
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = opts.download;
+    a.click();
+  } else {
+    window.open(url, '_blank', 'noopener');
+  }
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
