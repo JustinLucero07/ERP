@@ -1,0 +1,45 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: var(--font-plex), ui-sans-serif, system-ui, sans-serif;
+
+  --color-paper: #f5f7f9;
+  --color-surface: #ffffff;
+  --color-ink: #1d2733;
+  --color-ink-soft: #4a5868;
+  --color-ink-faint: #7b8794;
+  --color-line: #dce2e8;
+  --color-line-strong: #c4cdd6;
+  --color-primary: #0e5a6b;
+  --color-primary-strong: #0a4655;
+  --color-primary-wash: #e6f0f2;
+  --color-ok: #1f7a4d;
+  --color-ok-wash: #e7f4ec;
+  --color-warn: #8a5a00;
+  --color-warn-wash: #fdf3dc;
+  --color-danger: #b42318;
+  --color-danger-wash: #fdecea;
+
+  --text-xs: 0.75rem;
+  --text-sm: 0.8125rem;
+  --text-base: 0.875rem;
+  --text-lg: 1rem;
+  --text-xl: 1.25rem;
+  --text-2xl: 1.5rem;
+}
+
+@layer base {
+  html { color-scheme: light; }
+  body {
+    @apply bg-paper text-ink font-sans text-base antialiased;
+    font-feature-settings: "kern", "liga";
+  }
+  /* amounts, ids and dates line up in columns */
+  .num { font-variant-numeric: tabular-nums; }
+  :focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+  dialog::backdrop { background: rgb(29 39 51 / 0.35); }
+  @media (prefers-reduced-motion: no-preference) {
+    dialog[open].sheet { animation: sheet-in 180ms cubic-bezier(.2,.8,.2,1); }
+  }
+  @keyframes sheet-in { from { transform: translateX(24px); opacity: 0; } to { transform: none; opacity: 1; } }
+}

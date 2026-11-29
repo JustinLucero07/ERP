@@ -1,0 +1,14 @@
+node_modules/
+dist/
+.next/
+.turbo/
+coverage/
+*.log
+*.tsbuildinfo
+next-env.d.ts
+.env
+.env.*
+!.env.example
+*.p12
+*.pfx
+infra/backup/data/

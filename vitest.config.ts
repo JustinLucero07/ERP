@@ -1,0 +1,54 @@
+import { fileURLToPath } from 'node:url';
+import swc from 'unplugin-swc';
+import { defineConfig } from 'vitest/config';
+
+const r = (p: string) => fileURLToPath(new URL(p, import.meta.url));
+
+// Tests run against TypeScript sources of the workspace packages (no build needed).
+const alias = [
+  { find: /^@erp\/kernel$/, replacement: r('./packages/kernel/src/index.ts') },
+  { find: /^@erp\/module-sdk$/, replacement: r('./packages/module-sdk/src/index.ts') },
+  { find: /^@erp\/core$/, replacement: r('./core/src/index.ts') },
+  { find: /^@erp\/localization-ec$/, replacement: r('./localization/ec/src/index.ts') },
+  { find: /^@erp\/api\/installed-modules$/, replacement: r('./apps/api/src/installed-modules.ts') },
+];
+
+export default defineConfig({
+  plugins: [
+    swc.vite({
+      swcrc: false,
+      configFile: false,
+      jsc: {
+        parser: { syntax: 'typescript', decorators: true },
+        transform: { legacyDecorator: true, decoratorMetadata: true, useDefineForClassFields: false },
+        target: 'es2023',
+        keepClassNames: true,
+      },
+      module: { type: 'es6' },
+    }),
+  ],
+  resolve: { alias },
+  test: {
+    projects: [
+      {
+        extends: true,
+        test: {
+          name: 'unit',
+          include: ['{packages,core,modules,verticals,localization,apps}/**/src/**/*.test.ts'],
+          exclude: ['**/*.int.test.ts', '**/node_modules/**', '**/dist/**'],
+        },
+      },
+      {
+        extends: true,
+        test: {
+          name: 'integration',
+          include: ['tests/integration/**/*.int.test.ts'],
+          globalSetup: ['tests/integration/global-setup.ts'],
+          testTimeout: 60_000,
+          hookTimeout: 180_000,
+          fileParallelism: false,
+        },
+      },
+    ],
+  },
+});

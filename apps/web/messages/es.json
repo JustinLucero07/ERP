@@ -1,0 +1,40 @@
+{
+  "app": { "name": "ERP" },
+  "menu": {
+    "home": "Inicio",
+    "parties": "Terceros",
+    "settings": "Configuración",
+    "company": "Empresa",
+    "branches": "Sucursales",
+    "warehouses": "Bodegas",
+    "modules": "Módulos",
+    "users": "Usuarios",
+    "roles": "Roles y permisos",
+    "currencies": "Monedas",
+    "taxes": "Impuestos",
+    "parameters": "Parámetros",
+    "audit": "Auditoría"
+  },
+  "partyRole": { "customer": "Cliente", "supplier": "Proveedor", "employee": "Empleado", "other": "Otro", "patient": "Paciente", "tenant": "Inquilino" },
+  "idType": { "tax_id": "RUC / Id. fiscal", "national_id": "Cédula", "passport": "Pasaporte", "foreign_id": "Id. del exterior", "final_consumer": "Consumidor final" },
+  "status": { "active": "Activo", "inactive": "Inactivo", "blocked": "Bloqueado", "disabled": "Deshabilitado" },
+  "taxKind": { "vat": "IVA", "excise": "ICE / consumos especiales", "withholding_income": "Retención en la fuente", "withholding_vat": "Retención de IVA", "other": "Otro" },
+  "warehouseKind": { "storage": "Almacenamiento", "store": "Tienda", "transit": "Tránsito", "production": "Producción", "quarantine": "Cuarentena", "virtual": "Virtual" },
+  "scope": { "company": "Toda la empresa", "branch": "Sucursal", "warehouse": "Bodega" },
+  "action": { "insert": "Creó", "update": "Modificó", "delete": "Eliminó" },
+  "permAction": { "read": "Ver", "write": "Crear y editar", "delete": "Eliminar", "manage": "Administrar" },
+  "module": { "core": "Núcleo", "loc-ec": "Localización Ecuador" },
+  "errors": {
+    "INVALID_CREDENTIALS": "Correo o contraseña incorrectos.",
+    "ACCOUNT_LOCKED": "La cuenta está bloqueada por varios intentos fallidos. Intente en 15 minutos.",
+    "TOO_MANY_ATTEMPTS": "Demasiados intentos. Espere unos minutos.",
+    "INVALID_MFA_CODE": "El código no es correcto. Revise la hora de su teléfono e intente de nuevo.",
+    "VERSION_CONFLICT": "Otra persona modificó este registro. Cierre el panel y vuelva a abrirlo para ver los cambios.",
+    "DUPLICATE": "Ya existe un registro con esos datos.",
+    "FORBIDDEN": "No tiene permiso para esta acción. Pida acceso al administrador.",
+    "PRIVILEGE_ESCALATION": "No puede otorgar permisos que usted no tiene.",
+    "MODULE_DISABLED": "Este módulo no está activo para la empresa.",
+    "COMPANY_REQUIRED": "Seleccione una empresa para continuar.",
+    "NETWORK": "No se pudo conectar con el servidor. Revise su conexión."
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "name": "@erp/kernel",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": { "source": "./src/index.ts", "default": "./dist/index.js" }
+  },
+  "scripts": {
+    "build": "swc src -d dist --strip-leading-paths --config-file ../../.swcrc",
+    "dev": "swc src -d dist --strip-leading-paths --config-file ../../.swcrc -w",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": { "decimal.js": "^10.6.0", "uuid": "^14.0.3" }
+}

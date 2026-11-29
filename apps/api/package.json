@@ -1,0 +1,41 @@
+{
+  "name": "@erp/api",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./installed-modules": {
+      "source": "./src/installed-modules.ts",
+      "default": "./dist/installed-modules.js"
+    }
+  },
+  "scripts": {
+    "build": "swc src -d dist --strip-leading-paths --config-file ../../.swcrc",
+    "dev": "swc src -d dist --strip-leading-paths --config-file ../../.swcrc -w & node --env-file-if-exists=../../.env --enable-source-maps --watch-path=dist --watch-path=../../core/dist --watch-path=../../localization dist/main.js",
+    "start": "node --enable-source-maps dist/main.js",
+    "db:migrate": "node --env-file-if-exists=../../.env --enable-source-maps dist/cli/migrate.js",
+    "seed:demo": "node --env-file-if-exists=../../.env --enable-source-maps dist/cli/seed-demo.js",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@erp/core": "workspace:*",
+    "@erp/kernel": "workspace:*",
+    "@erp/localization-ec": "workspace:*",
+    "@erp/module-sdk": "workspace:*",
+    "@nestjs/common": "^12.6.3",
+    "@nestjs/core": "^12.6.3",
+    "@nestjs/platform-express": "^12.6.3",
+    "@nestjs/swagger": "^12.1.3",
+    "cookie-parser": "^1.4.7",
+    "drizzle-orm": "^0.45.4",
+    "helmet": "^8.3.0",
+    "pg": "^8.23.1",
+    "reflect-metadata": "^0.2.2",
+    "rxjs": "^7.8.2"
+  },
+  "devDependencies": {
+    "@types/cookie-parser": "^1.4.10",
+    "@types/express": "^5.0.3",
+    "@types/pg": "^8.23.1"
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "name": "@erp/worker",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "swc src -d dist --strip-leading-paths --config-file ../../.swcrc",
+    "dev": "swc src -d dist --strip-leading-paths --config-file ../../.swcrc -w & node --env-file-if-exists=../../.env --enable-source-maps --watch-path=dist --watch-path=../../core/dist --watch-path=../../localization dist/main.js",
+    "start": "node --enable-source-maps dist/main.js",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@erp/api": "workspace:*",
+    "@erp/core": "workspace:*",
+    "@erp/module-sdk": "workspace:^",
+    "@nestjs/common": "^12.6.3",
+    "@nestjs/core": "^12.6.3",
+    "bullmq": "^6.7.10",
+    "ioredis": "^6.1.0",
+    "reflect-metadata": "^0.2.2"
+  }
+}
