@@ -82,5 +82,28 @@ export interface SalesInvoiceRequest {
   issue: boolean;
 }
 export interface SalesInvoiceResult { id: string; number: string | null; status: string; subtotal: string; taxTotal: string; total: string }
-export interface SalesPort { createInvoice(input: SalesInvoiceRequest): Promise<SalesInvoiceResult> }
+/** A payment received through another module (POS, rent installments, deposits). Without allocations it stays as a customer advance. */
+export interface SalesCollectionRequest {
+  customerId: string;
+  docDate: string;
+  method: 'cash' | 'transfer' | 'check' | 'card' | 'other';
+  amount: string;
+  reference?: string | null;
+  notes?: string | null;
+  /** cash box or bank account (banking module) where the money went */
+  bankAccountId?: string | null;
+  allocations: Array<{ invoiceId: string; amount: string }>;
+}
+export interface SalesCollectionResult { id: string; number: string; amount: string; unallocated: string }
+export interface SalesInvoiceSummary {
+  id: string; number: string | null; customerId: string; docDate: string; dueDate: string; status: 'draft' | 'posted' | 'voided';
+  subtotal: string; total: string; creditedAmount: string; paidAmount: string; balance: string; paymentStatus: 'open' | 'partial' | 'paid'; createdBy: string | null;
+  lines: Array<{ productId: string | null; subtotal: string }>;
+}
+export interface SalesPort {
+  createInvoice(input: SalesInvoiceRequest): Promise<SalesInvoiceResult>;
+  collect(input: SalesCollectionRequest): Promise<SalesCollectionResult>;
+  /** issued (and voided) invoices by id or by date range, with balance and lines; drafts are excluded */
+  invoices(query: { ids?: string[]; from?: string; to?: string; customerIds?: string[] }): Promise<SalesInvoiceSummary[]>;
+}
 export const SalesPortToken = definePort<SalesPort>('sales.SalesPort');

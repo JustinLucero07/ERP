@@ -11,8 +11,9 @@ import { InventorySettingsSchema, InventorySettingsService } from './application
 import { InventoryCompanyCreated, InventoryModuleEnabled, InventorySetup, NotifyBelowMinimum } from './application/setup.handlers.js';
 import { StockEngine } from './application/stock-engine.service.js';
 import { InventoryPortToken } from './contracts/index.js';
+import { InventoryValueWidget, INVENTORY_DATASETS, LowStockWidget, OPENING_STOCK_COLUMNS, OpeningStockImporter, PRODUCT_COLUMNS, ProductsImporter } from './insights.js';
 
-const providers = [
+const providers = [InventoryValueWidget, LowStockWidget, ProductsImporter, OpeningStockImporter, 
   InventorySettingsService, StockEngine, CatalogService, InventoryDocumentsService, InventoryQueriesService, InventoryPortService,
   InventorySetup, InventoryCompanyCreated, InventoryModuleEnabled, NotifyBelowMinimum,
 ];
@@ -28,6 +29,18 @@ export const inventoryManifest = defineModule({
   dependsOn: ['core'],
   migrationsDir: fileURLToPath(new URL('../migrations', import.meta.url)),
   nestModule: InventoryModule,
+  datasets: INVENTORY_DATASETS,
+  widgets: [
+    { code: 'inventory.value', label: 'Valor del inventario', permission: 'inventory.valuation.read', size: 'sm', order: 30, provider: InventoryValueWidget },
+    { code: 'inventory.low_stock', label: 'Productos bajo el mínimo', permission: 'inventory.stock.read', size: 'md', order: 31, provider: LowStockWidget },
+  ],
+  importers: [
+    { code: 'inventory.products', label: 'Productos', description: 'Productos y servicios con su unidad, categoría, precio e impuestos.', permission: 'inventory.product.write',
+      columns: PRODUCT_COLUMNS, handler: ProductsImporter, order: 20 },
+    { code: 'inventory.opening_stock', label: 'Saldos iniciales de inventario', description: 'Cantidades y costos de arranque; se contabilizan contra el patrimonio de apertura.',
+      permission: 'inventory.adjustment.post', columns: OPENING_STOCK_COLUMNS, unit: { by: 'warehouse' }, handler: OpeningStockImporter, order: 21,
+      params: [{ key: 'date', label: 'la fecha de los saldos', type: 'date', required: true }] },
+  ],
   settings: InventorySettingsSchema,
   provides: [{ port: InventoryPortToken, implementation: InventoryPortService }],
   entities: [

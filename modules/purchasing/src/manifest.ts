@@ -8,8 +8,9 @@ import { OrdersService } from './application/orders.service.js';
 import { PayablesService } from './application/payables.service.js';
 import { ReceiptsService } from './application/receipts.service.js';
 import { PurchasingCompanyCreated, PurchasingModuleEnabled, PurchasingSetup, SupplierProfiles } from './application/setup.handlers.js';
+import { PayablesDueWidget, PURCHASING_DATASETS } from './insights.js';
 
-const providers = [PurchasingCommon, OrdersService, ReceiptsService, PayablesService, PurchasingSetup, PurchasingCompanyCreated, PurchasingModuleEnabled, SupplierProfiles];
+const providers = [PayablesDueWidget, PurchasingCommon, OrdersService, ReceiptsService, PayablesService, PurchasingSetup, PurchasingCompanyCreated, PurchasingModuleEnabled, SupplierProfiles];
 
 @Module({ imports: [CoreModule], controllers: [PurchasingController], providers, exports: providers })
 export class PurchasingModule {}
@@ -22,6 +23,8 @@ export const purchasingManifest = defineModule({
   dependsOn: ['core', 'inventory'],
   migrationsDir: fileURLToPath(new URL('../migrations', import.meta.url)),
   nestModule: PurchasingModule,
+  datasets: PURCHASING_DATASETS,
+  widgets: [{ code: 'purchasing.payables_due', label: 'Pagos a proveedores próximos', permission: 'purchasing.payable.read', size: 'sm', order: 20, provider: PayablesDueWidget }],
   entities: [
     { code: 'purchasing.request', label: 'entity.purchaseRequest', numbering: true, audit: true },
     { code: 'purchasing.order', label: 'entity.purchaseOrder', numbering: true, workflow: true, customFields: true, audit: true },

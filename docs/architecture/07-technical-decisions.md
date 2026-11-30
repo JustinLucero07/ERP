@@ -90,3 +90,27 @@ Estado: **Propuesto** hasta aprobación. Las marcadas con ⚠️ afectan la esca
 | Fórmulas de nómina | Evaluador propio (aritmética decimal, `if`, `min/max/round`, tablas progresivas), sin ejecución de código | Legible para personal de talento humano y seguro; el mismo motor sirve a futuros cálculos configurables. |
 | Reglas legales | Puerto `PayrollRules` implementado por la localización (parámetros, tablas, conceptos sembrados) | Otro país = otra localización, sin tocar el módulo de nómina. |
 | Control interno | Quien calcula un rol no puede aprobarlo; nadie aprueba su propia solicitud de permiso | Separación de funciones exigible en auditoría. |
+
+## Ajustes durante la Fase 6a
+
+| Tema | Decisión | Motivo |
+|---|---|---|
+| Verticales sin tocar el núcleo | Los verticales hablan con inventario, ventas y contabilidad solo por puertos (`InventoryPort`, `SalesPort`, `AccountingPort`) y eventos genéricos (`accounting.posting.requested` / `reversal.requested`) | Agregar un vertical no modifica módulos existentes; contabilidad no conoce manufactura ni servicios. |
+| Reglas contables de un vertical | El vertical instala sus roles y reglas con `ensureRole`/`ensureRule` (idempotente) al activarse, o al activarse contabilidad después | La matriz sigue siendo editable por la empresa; el vertical solo aporta valores iniciales. |
+| Costo del lote | Materiales al costo real de salida según el método de costeo de la empresa (lotes elegidos por FEFO) + mano de obra e indirectos absorbidos con contrapartidas propias | Costo por lote auditable y conciliable con el mayor (producción en proceso queda en cero al cerrar). |
+| Horarios de servicios | Horas guardadas en UTC; la hora preferida se interpreta en la zona horaria de la empresa | Sin errores por cambio de zona; en Ecuador continental UTC−5 fijo. |
+| Firma de conformidad | Imagen PNG en la orden (excluida del registro de auditoría para no duplicarla); fotos como adjuntos genéricos | Evidencia legible sin inflar la auditoría; las fotos usan el almacenamiento S3 existente. |
+| Numeración de servicios | Series sin bloqueo (pueden quedar huecos) para contratos y órdenes de trabajo; órdenes de producción correlativas | Programar cientos de visitas no serializa a los coordinadores; ni contratos ni visitas son documentos tributarios. |
+
+## Ajustes durante la Fase 6b
+
+| Tema | Decisión | Motivo |
+|---|---|---|
+| Cobros desde verticales | `SalesPort` suma `collect()` e `invoices()`; POS, arriendos, óptica y rutas cobran y consultan saldos sin leer tablas de ventas | Un solo lugar para la cartera; los verticales no dependen del esquema de ventas. |
+| Seguridad al facturar desde un vertical | Ventas sigue exigiendo sus permisos (por sucursal) aunque la factura la pida un vertical; los roles que siembra cada vertical incluyen los de ventas que necesitan | Un vertical no abre una puerta trasera a la facturación. |
+| Garantías | Cobro sin factura, sin aplicar: queda como saldo a favor del inquilino en su cuenta por cobrar | No es ingreso; se aplica a cuotas o se devuelve desde Ventas. |
+| Historia clínica | La atención guarda una copia de su plantilla; una atención firmada es inmodificable por la aplicación y por un *trigger* de la base; correcciones con adendas | Requisito legal de integridad de la historia; editar plantillas no altera lo registrado. |
+| Agenda | Bloqueo transaccional (*advisory lock*) por profesional al agendar | Dos recepcionistas no pueden tomar el mismo horario a la vez; no bloquea las agendas de otros profesionales. |
+| POS | La venta (factura + cobros) es una sola transacción: si el pago no cubre el total, no se emite nada | Sin facturas huérfanas; la numeración sin huecos se conserva. |
+| Comisiones | Atribución: POS o ruta explícitos, luego cliente asignado a una ruta, luego usuario emisor; quien calcula no aprueba | Configurable sin tocar ventas; separación de funciones como en nómina. |
+| Roles por módulo | Cada vertical usa códigos de rol propios (`pos_cashier`, no `cashier`) | Ventas ya define `cashier`; un código compartido hacía que el vertical omitiera sus permisos. |

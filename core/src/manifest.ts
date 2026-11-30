@@ -5,6 +5,7 @@ import { CoreModule } from './core.module.js';
 import { CoreCompanySettingsSchema } from './organization/company-settings.js';
 import { GenericTaxIdValidator } from './parties/generic-tax-id.validator.js';
 import { WebhookFanoutHandler } from './integrations/webhooks.service.js';
+import { CoreSampleData, CustomersImporter, PARTY_COLUMNS, SuppliersImporter } from './onboarding/core-import.js';
 
 export const coreManifest = defineModule({
   code: 'core',
@@ -34,6 +35,18 @@ export const coreManifest = defineModule({
   },
   provides: [{ port: TaxIdValidatorPort, implementation: GenericTaxIdValidator }],
   partyRoles: ['customer', 'supplier', 'employee', 'other'],
+  importers: [
+    { code: 'core.customers', label: 'Clientes', description: 'Crea clientes; si la identificación ya existe, le agrega el rol de cliente.', permission: 'core.party.write',
+      columns: PARTY_COLUMNS, handler: CustomersImporter, order: 10 },
+    { code: 'core.suppliers', label: 'Proveedores', description: 'Crea proveedores; si la identificación ya existe, le agrega el rol de proveedor.', permission: 'core.party.write',
+      columns: PARTY_COLUMNS, handler: SuppliersImporter, order: 11 },
+  ],
+  businessProfiles: [
+    { code: 'services', label: 'Servicios profesionales', description: 'Consultoría, estudios, agencias: facturación, cartera, contabilidad y bancos.', icon: 'briefcase',
+      modules: ['sales', 'accounting', 'banking', 'reporting'], sample: CoreSampleData, order: 10 },
+    { code: 'commerce', label: 'Comercio', description: 'Compra y venta de mercadería con inventario, cartera y contabilidad.', icon: 'store',
+      modules: ['inventory', 'purchasing', 'sales', 'accounting', 'banking', 'reporting'], sample: CoreSampleData, order: 20 },
+  ],
   permissions: [
     'core.company.read', 'core.company.write', 'core.module.manage',
     'core.branch.read', 'core.branch.write', 'core.warehouse.read', 'core.warehouse.write',
@@ -59,6 +72,9 @@ export const coreManifest = defineModule({
         { id: 'settings.taxes', label: 'menu.taxes', route: '/settings/taxes', permission: 'core.tax.read' },
         { id: 'settings.parameters', label: 'menu.parameters', route: '/settings/parameters', permission: 'core.parameter.read' },
         { id: 'settings.audit', label: 'menu.audit', route: '/settings/audit', permission: 'core.audit.read' },
+        // each importer checks its own permission; the page lists only the allowed ones
+        { id: 'settings.import', label: 'menu.dataImport', route: '/settings/import' },
+        { id: 'settings.wizard', label: 'menu.setupWizard', route: '/setup', permission: 'core.company.write' },
       ],
     },
     {

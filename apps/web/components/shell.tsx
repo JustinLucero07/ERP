@@ -1,5 +1,5 @@
 'use client';
-import { Bell, BookOpen, Briefcase, Building2, CheckSquare, ChevronsUpDown, FileCheck2, Home, Landmark, LogOut, Package, Receipt, Settings, ShoppingCart, SlidersHorizontal, Users } from 'lucide-react';
+import { Bell, BookOpen, Briefcase, Building2, CheckSquare, BarChart3, ChevronsUpDown, Eye, Factory, FileCheck2, Home, Landmark, LogOut, Package, Receipt, Settings, ShoppingCart, SlidersHorizontal, Store, Users, Wrench, Building } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useTranslations } from 'next-intl';
@@ -12,7 +12,7 @@ import type { MenuItem } from '@/lib/types';
 import { cn, companyColor, initials } from '@/lib/utils';
 
 const ADMIN_GROUPS = ['settings', 'customize'];
-const icons: Record<string, typeof Home> = { users: Users, settings: Settings, home: Home, approvals: CheckSquare, customize: SlidersHorizontal, inventory: Package, purchasing: ShoppingCart, sales: Receipt, einvoicing: FileCheck2, accounting: BookOpen, banking: Landmark, payroll: Briefcase };
+const icons: Record<string, typeof Home> = { users: Users, settings: Settings, home: Home, approvals: CheckSquare, customize: SlidersHorizontal, inventory: Package, purchasing: ShoppingCart, sales: Receipt, einvoicing: FileCheck2, accounting: BookOpen, banking: Landmark, payroll: Briefcase, manufacturing: Factory, field: Wrench, optics: Eye, realEstate: Building, distribution: Store, reporting: BarChart3 };
 
 function CompanySwitcher() {
   const { me, switchCompany } = useSession();

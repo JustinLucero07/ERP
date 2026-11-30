@@ -41,6 +41,9 @@ importers:
       dependency-cruiser:
         specifier: ^18.9.0
         version: 18.9.0
+      exceljs:
+        specifier: 4.4.0
+        version: 4.4.0
       ioredis:
         specifier: ^6.1.0
         version: 6.1.0
@@ -86,6 +89,12 @@ importers:
       '@erp/core':
         specifier: workspace:*
         version: link:../../core
+      '@erp/distribution':
+        specifier: workspace:^
+        version: link:../../verticals/distribution
+      '@erp/field-services':
+        specifier: workspace:^
+        version: link:../../verticals/field-services
       '@erp/inventory':
         specifier: workspace:^
         version: link:../../modules/inventory
@@ -95,15 +104,27 @@ importers:
       '@erp/localization-ec':
         specifier: workspace:*
         version: link:../../localization/ec
+      '@erp/manufacturing':
+        specifier: workspace:^
+        version: link:../../verticals/manufacturing
       '@erp/module-sdk':
         specifier: workspace:*
         version: link:../../packages/module-sdk
+      '@erp/optics':
+        specifier: workspace:^
+        version: link:../../verticals/optics
       '@erp/payroll':
         specifier: workspace:^
         version: link:../../modules/payroll
       '@erp/purchasing':
         specifier: workspace:^
         version: link:../../modules/purchasing
+      '@erp/real-estate':
+        specifier: workspace:^
+        version: link:../../verticals/real-estate
+      '@erp/reporting':
+        specifier: workspace:^
+        version: link:../../modules/reporting
       '@erp/sales':
         specifier: workspace:^
         version: link:../../modules/sales
@@ -478,6 +499,30 @@ importers:
         specifier: ^4.6.7
         version: 4.6.7
 
+  modules/reporting:
+    dependencies:
+      '@erp/core':
+        specifier: workspace:*
+        version: link:../../core
+      '@erp/kernel':
+        specifier: workspace:*
+        version: link:../../packages/kernel
+      '@erp/module-sdk':
+        specifier: workspace:*
+        version: link:../../packages/module-sdk
+      '@nestjs/common':
+        specifier: ^12.6.3
+        version: 12.6.3(reflect-metadata@0.2.2)(rxjs@7.8.2)
+      '@nestjs/swagger':
+        specifier: ^12.1.3
+        version: 12.1.3(@nestjs/common@12.6.3(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/core@12.6.3)(reflect-metadata@0.2.2)(typescript@6.0.3)
+      drizzle-orm:
+        specifier: ^0.45.4
+        version: 0.45.4(@types/pg@8.23.1)(pg@8.23.1)
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+
   modules/sales:
     dependencies:
       '@erp/core':
@@ -519,6 +564,162 @@ importers:
       '@erp/kernel':
         specifier: workspace:*
         version: link:../kernel
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+
+  verticals/distribution:
+    dependencies:
+      '@erp/accounting':
+        specifier: workspace:*
+        version: link:../../modules/accounting
+      '@erp/core':
+        specifier: workspace:*
+        version: link:../../core
+      '@erp/inventory':
+        specifier: workspace:*
+        version: link:../../modules/inventory
+      '@erp/kernel':
+        specifier: workspace:*
+        version: link:../../packages/kernel
+      '@erp/module-sdk':
+        specifier: workspace:*
+        version: link:../../packages/module-sdk
+      '@erp/sales':
+        specifier: workspace:*
+        version: link:../../modules/sales
+      '@nestjs/common':
+        specifier: ^12.6.3
+        version: 12.6.3(reflect-metadata@0.2.2)(rxjs@7.8.2)
+      '@nestjs/swagger':
+        specifier: ^12.1.3
+        version: 12.1.3(@nestjs/common@12.6.3(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/core@12.6.3)(reflect-metadata@0.2.2)(typescript@6.0.3)
+      drizzle-orm:
+        specifier: ^0.45.4
+        version: 0.45.4(@types/pg@8.23.1)(pg@8.23.1)
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+
+  verticals/field-services:
+    dependencies:
+      '@erp/accounting':
+        specifier: workspace:*
+        version: link:../../modules/accounting
+      '@erp/core':
+        specifier: workspace:*
+        version: link:../../core
+      '@erp/inventory':
+        specifier: workspace:*
+        version: link:../../modules/inventory
+      '@erp/kernel':
+        specifier: workspace:*
+        version: link:../../packages/kernel
+      '@erp/module-sdk':
+        specifier: workspace:*
+        version: link:../../packages/module-sdk
+      '@erp/sales':
+        specifier: workspace:*
+        version: link:../../modules/sales
+      '@nestjs/common':
+        specifier: ^12.6.3
+        version: 12.6.3(reflect-metadata@0.2.2)(rxjs@7.8.2)
+      '@nestjs/swagger':
+        specifier: ^12.1.3
+        version: 12.1.3(@nestjs/common@12.6.3(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/core@12.6.3)(reflect-metadata@0.2.2)(typescript@6.0.3)
+      drizzle-orm:
+        specifier: ^0.45.4
+        version: 0.45.4(@types/pg@8.23.1)(pg@8.23.1)
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+
+  verticals/manufacturing:
+    dependencies:
+      '@erp/accounting':
+        specifier: workspace:*
+        version: link:../../modules/accounting
+      '@erp/core':
+        specifier: workspace:*
+        version: link:../../core
+      '@erp/inventory':
+        specifier: workspace:*
+        version: link:../../modules/inventory
+      '@erp/kernel':
+        specifier: workspace:*
+        version: link:../../packages/kernel
+      '@erp/module-sdk':
+        specifier: workspace:*
+        version: link:../../packages/module-sdk
+      '@nestjs/common':
+        specifier: ^12.6.3
+        version: 12.6.3(reflect-metadata@0.2.2)(rxjs@7.8.2)
+      '@nestjs/swagger':
+        specifier: ^12.1.3
+        version: 12.1.3(@nestjs/common@12.6.3(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/core@12.6.3)(reflect-metadata@0.2.2)(typescript@6.0.3)
+      drizzle-orm:
+        specifier: ^0.45.4
+        version: 0.45.4(@types/pg@8.23.1)(pg@8.23.1)
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+
+  verticals/optics:
+    dependencies:
+      '@erp/core':
+        specifier: workspace:*
+        version: link:../../core
+      '@erp/inventory':
+        specifier: workspace:*
+        version: link:../../modules/inventory
+      '@erp/kernel':
+        specifier: workspace:*
+        version: link:../../packages/kernel
+      '@erp/module-sdk':
+        specifier: workspace:*
+        version: link:../../packages/module-sdk
+      '@erp/sales':
+        specifier: workspace:*
+        version: link:../../modules/sales
+      '@nestjs/common':
+        specifier: ^12.6.3
+        version: 12.6.3(reflect-metadata@0.2.2)(rxjs@7.8.2)
+      '@nestjs/swagger':
+        specifier: ^12.1.3
+        version: 12.1.3(@nestjs/common@12.6.3(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/core@12.6.3)(reflect-metadata@0.2.2)(typescript@6.0.3)
+      drizzle-orm:
+        specifier: ^0.45.4
+        version: 0.45.4(@types/pg@8.23.1)(pg@8.23.1)
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+
+  verticals/real-estate:
+    dependencies:
+      '@erp/core':
+        specifier: workspace:*
+        version: link:../../core
+      '@erp/inventory':
+        specifier: workspace:*
+        version: link:../../modules/inventory
+      '@erp/kernel':
+        specifier: workspace:*
+        version: link:../../packages/kernel
+      '@erp/module-sdk':
+        specifier: workspace:*
+        version: link:../../packages/module-sdk
+      '@erp/sales':
+        specifier: workspace:*
+        version: link:../../modules/sales
+      '@nestjs/common':
+        specifier: ^12.6.3
+        version: 12.6.3(reflect-metadata@0.2.2)(rxjs@7.8.2)
+      '@nestjs/swagger':
+        specifier: ^12.1.3
+        version: 12.1.3(@nestjs/common@12.6.3(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/core@12.6.3)(reflect-metadata@0.2.2)(typescript@6.0.3)
+      drizzle-orm:
+        specifier: ^0.45.4
+        version: 0.45.4(@types/pg@8.23.1)(pg@8.23.1)
       zod:
         specifier: ^4.6.7
         version: 4.6.7

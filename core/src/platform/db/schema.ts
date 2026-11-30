@@ -565,3 +565,18 @@ export const coreSchema = {
   customFieldDef, documentType, documentSeries, workflowDef, workflowInstance, workflowLog, approvalRequest, rule,
   template, templateVersion, attachment, notification, webhookSubscription, webhookDelivery, apiKey,
 };
+
+export const importJob = core.table('import_job', {
+  id: uuid('id').primaryKey(),
+  companyId: uuid('company_id').notNull(),
+  importer: text('importer').notNull(),
+  filename: text('filename'),
+  params: jsonb('params').$type<Record<string, string>>().notNull().default({}),
+  status: text('status').$type<'imported' | 'failed'>().notNull(),
+  totalRows: integer('total_rows').notNull(),
+  units: integer('units').notNull(),
+  imported: integer('imported').notNull(),
+  errors: jsonb('errors').$type<Array<{ line: number; column: string | null; message: string; values: Record<string, unknown> }>>().notNull().default([]),
+  createdAt: timestamp('created_at', { withTimezone: true, mode: 'string' }).notNull().defaultNow(),
+  createdBy: uuid('created_by'),
+});

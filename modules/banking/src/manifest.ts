@@ -6,8 +6,9 @@ import { BankingController } from './api/banking.controller.js';
 import { BankingService } from './application/banking.service.js';
 import { BankCollection, BankCollectionVoided, BankPayrollPayment, BankingCompanyCreated, BankingModuleEnabled, BankSupplierPayment, BankSupplierPaymentVoided } from './application/handlers.js';
 import { ReconciliationService } from './application/reconciliation.service.js';
+import { CashBalancesWidget } from './insights.js';
 
-const providers = [BankingService, ReconciliationService, BankingCompanyCreated, BankingModuleEnabled, BankSupplierPayment, BankCollection, BankSupplierPaymentVoided, BankCollectionVoided, BankPayrollPayment];
+const providers = [CashBalancesWidget, BankingService, ReconciliationService, BankingCompanyCreated, BankingModuleEnabled, BankSupplierPayment, BankCollection, BankSupplierPaymentVoided, BankCollectionVoided, BankPayrollPayment];
 
 @Module({ imports: [CoreModule], controllers: [BankingController], providers, exports: providers })
 export class BankingModule {}
@@ -20,6 +21,7 @@ export const bankingManifest = defineModule({
   dependsOn: ['core', 'accounting', 'purchasing?', 'sales?', 'payroll?'],
   migrationsDir: fileURLToPath(new URL('../migrations', import.meta.url)),
   nestModule: BankingModule,
+  widgets: [{ code: 'banking.balances', label: 'Saldos de caja y bancos', permission: 'banking.account.read', size: 'md', order: 25, provider: CashBalancesWidget }],
   entities: [{ code: 'banking.movement', label: 'entity.banking_movement', numbering: true, audit: true }],
   events: {
     publishes: ['banking.movement.posted', 'banking.movement.voided', 'banking.transfer.posted', 'banking.transfer.voided', 'banking.statement.reconciled'],

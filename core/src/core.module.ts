@@ -36,6 +36,11 @@ import { PartiesService } from './parties/parties.service.js';
 import { APP_CONFIG, type AppConfig } from './platform/config.js';
 import { API_KEY_VERIFIER } from './platform/http/auth.guard.js';
 import { RolesService } from './security/roles.service.js';
+import { CoreSampleData, CustomersImporter, SuppliersImporter } from './onboarding/core-import.js';
+import { DashboardService } from './onboarding/dashboard.service.js';
+import { ImportService } from './onboarding/import.service.js';
+import { OnboardingController } from './onboarding/onboarding.controller.js';
+import { SetupWizardService } from './onboarding/setup.service.js';
 import { SecurityController } from './security/security.controller.js';
 import { UsersService } from './security/users.service.js';
 
@@ -45,6 +50,8 @@ const services = [
   // metadata engine
   EntityRegistry, CustomFieldsService, NotificationsService, RulesService, NumberingService, WorkflowService, EntityHooks,
   TemplatesService, AttachmentsService, MailService, PdfService, SpreadsheetService,
+  // onboarding (Phase 7)
+  DashboardService, ImportService, SetupWizardService, CustomersImporter, SuppliersImporter, CoreSampleData,
   // integrations
   WebhooksService, WebhookFanoutHandler, ApiKeysService, EventsAdminService,
 ];
@@ -52,7 +59,7 @@ const services = [
 @Module({
   controllers: [
     HealthController, AuthController, OrganizationController, SecurityController, PartiesController, FinanceController,
-    ParametersController, AuditController, MetaController, MetadataController, IntegrationsController,
+    ParametersController, AuditController, MetaController, MetadataController, IntegrationsController, OnboardingController,
   ],
   providers: [
     ...services,

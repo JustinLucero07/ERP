@@ -26,6 +26,8 @@ export interface CreateCompanyInput {
   locale?: string;
   planCode?: string;
   mainBranch?: { code: string; name: string };
+  /** explicit module selection (setup wizard); replaces the plan's modules, dependencies are added automatically */
+  modules?: string[];
 }
 
 export interface UpdateCompanyInput {
@@ -84,7 +86,7 @@ export class CompaniesService {
       createdBy: userId, updatedBy: userId,
     });
 
-    const modules = await this.initialModules(input.planCode, loc?.code);
+    const modules = await this.initialModules(input.planCode, loc?.code, input.modules);
 
     await this.db.withCompany(id, async () => {
       const branchId = newId();
@@ -159,9 +161,11 @@ export class CompaniesService {
   }
 
   /** always-enabled + plan modules installed here + localization, closed over required dependencies. */
-  private async initialModules(planCode: string | undefined, localizationModule: string | undefined): Promise<string[]> {
+  private async initialModules(planCode: string | undefined, localizationModule: string | undefined, explicit?: string[]): Promise<string[]> {
     const wanted = new Set<string>(this.registry.alwaysEnabled);
-    if (planCode) {
+    if (explicit) {
+      for (const c of explicit) if (this.registry.has(c)) wanted.add(c);
+    } else if (planCode) {
       const rows = await this.db.q.select({ code: planModule.moduleCode }).from(planModule).where(eq(planModule.planCode, planCode));
       for (const r of rows) if (this.registry.has(r.code)) wanted.add(r.code);
     }

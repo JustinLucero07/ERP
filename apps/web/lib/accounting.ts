@@ -16,8 +16,8 @@ export const useCostCenters = () => useQuery({ queryKey: ['cost-centers'], query
 export interface BankAccountOption { id: string; kind: 'bank' | 'cash'; code: string; name: string; currency: string; isActive: boolean; balance: string }
 /** Bank accounts and cash boxes; empty when the banking module is not active for the company. */
 export function useBankAccounts() {
-  const { can } = useSession();
-  return useQuery({ queryKey: ['bank-accounts'], enabled: can('banking.account.read'), retry: false, staleTime: 30_000,
+  const { can, me } = useSession();
+  return useQuery({ queryKey: ['bank-accounts'], enabled: can('banking.account.read') && me.modules.includes('banking'), retry: false, staleTime: 30_000,
     queryFn: () => get<BankAccountOption[]>('/banking/accounts').catch(() => [] as BankAccountOption[]) });
 }
 

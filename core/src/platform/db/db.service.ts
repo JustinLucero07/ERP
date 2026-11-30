@@ -99,6 +99,35 @@ export class DbService {
     for (const k of [...cache.keys()]) if (k.startsWith(prefix)) cache.delete(k);
   }
 
+  /**
+   * Runs `fn` inside a SAVEPOINT of the current transaction. If it throws, or when `discard` is set (dry runs), everything it did is
+   * undone: rows, queued domain events, after-commit callbacks and the per-transaction cache. Used by imports (each row in its own
+   * savepoint, a preview discards all) and by the dashboard (a failing widget does not abort the others).
+   */
+  async savepoint<T>(fn: () => Promise<T>, opts: { discard?: boolean } = {}): Promise<T> {
+    const store = this.store();
+    const name = `sp_${(this.spSeq = (this.spSeq + 1) % 1_000_000)}`;
+    const marks = { events: store.eventQueue.length, after: store.afterCommit.length };
+    const undo = async () => {
+      await store.tx.execute(sql.raw(`rollback to savepoint ${name}`));
+      store.eventQueue.length = Math.min(store.eventQueue.length, marks.events);
+      store.afterCommit.length = Math.min(store.afterCommit.length, marks.after);
+      store.cache.clear();
+    };
+    await store.tx.execute(sql.raw(`savepoint ${name}`));
+    let result: T;
+    try {
+      result = await fn();
+    } catch (e) {
+      await undo();
+      throw e;
+    }
+    if (opts.discard) await undo();
+    else await store.tx.execute(sql.raw(`release savepoint ${name}`));
+    return result;
+  }
+  private spSeq = 0;
+
   /** Register a callback executed only if the transaction commits (e.g. enqueue jobs, send emails). */
   afterCommit(cb: () => void | Promise<void>): void {
     this.store().afterCommit.push(cb);

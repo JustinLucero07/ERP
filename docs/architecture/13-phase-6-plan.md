@@ -1,7 +1,7 @@
 # 13 — Plan de la Fase 6 (Verticales)
 
-> **Estado:** 6a en construcción (manufactura y servicios en campo). 6b (óptica/clínicas, inmobiliaria, distribución/POS) después
-> de la revisión de 6a, como indica el orden de la especificación.
+> **Estado:** 6a entregada y aprobada (manufactura y servicios en campo). 6b entregada (óptica/clínicas, inmobiliaria,
+> distribución/POS), pendiente de revisión.
 
 ## Principio
 Un vertical es un paquete en `verticals/*` con su manifest (`kind: 'vertical'`): declara entidades, eventos que publica y escucha,
@@ -62,3 +62,90 @@ Unitarios: explosión de BOM (cantidad/porcentaje, merma, unidades), costo real 
 Integración: orden de producción completa con lotes FEFO, calidad, costo y asientos (producción en proceso cuadra a cero);
 trazabilidad hasta la factura del cliente; contrato → calendario → orden completada con insumos y firma → facturación recurrente
 idempotente → rentabilidad; cruce de horarios rechazado.
+
+---
+
+# Fase 6b — Óptica y clínicas, inmobiliaria, distribución y POS
+
+### Agregados a módulos existentes
+| Módulo | Agregado |
+|---|---|
+| Ventas | `SalesPort.collect()` (cobro desde otro módulo, aplicado a facturas o como anticipo) y `SalesPort.invoices()` (estado, saldo y líneas de facturas para cobranza y comisiones) |
+| Localización EC | Cuentas `5.2.01.05 Comisiones en ventas` y `2.01.07.13 Comisiones por pagar` con sus roles por defecto |
+
+## Óptica, salud y clínicas (`verticals/optics`, código `optics`)
+Un solo vertical para ópticas, consultorios y clínicas: lo que cambia entre ellos es **configuración** (plantillas de historia,
+tipos de cita, especialidades), no código.
+- **Pacientes** sobre terceros: número de historia (`HC-{seq:6}`), fecha de nacimiento, sexo, grupo sanguíneo, alergias, contacto de
+  emergencia, seguro.
+- **Profesionales** (sobre terceros, con usuario opcional), especialidad, registro profesional y **horario** por día de semana.
+- **Tipos de cita**: duración, servicio que se factura y plantilla de historia que abre.
+- **Agenda**: citas sin cruces por profesional y dentro de su horario; estados programada → confirmada → atendida / no asistió /
+  cancelada; horarios libres por día. Facturar la consulta con `SalesPort`.
+- **Historia clínica configurable**: plantillas con secciones y campos (texto, número con unidad, selección, sí/no, fecha,
+  **refracción** OD/OI, **signos vitales**); cada atención guarda los valores de su plantilla y el diagnóstico. Una atención
+  **firmada no se modifica**: se corrige con **adendas** (nada se borra).
+- **Recetas**: ópticas (esfera, cilindro, eje, adición, prisma, AV por ojo, DP, tipo de lente) y de medicamentos; imprimibles.
+  **Mediciones**: evolución de los campos numéricos de las atenciones.
+- **Órdenes de laboratorio** (`LAB-{yyyy}-{seq:5}`): ópticas (armazón, lunas, tratamientos, receta) o clínicas (exámenes); laboratorio
+  externo (proveedor), fecha prometida, estados enviada → recibida → entregada, resultados como adjuntos. **Venta** de la orden
+  (armazón del inventario + lunas) con abono inicial vía `SalesPort`.
+- Seguridad: la historia clínica tiene su propio permiso (`optics.clinical.read`); recepción ve la agenda pero no la historia.
+
+## Inmobiliaria y arriendos (`verticals/real-estate`, código `real-estate`)
+- **Propiedades** (casa, departamento, oficina, local, terreno, bodega, parqueadero) con jerarquía (edificio/proyecto → unidades),
+  área, código catastral, precios de lista y arriendo, estado disponible / reservada / arrendada / vendida.
+- **Contratos de arriendo** (`ARR-{seq:5}`): inquilino, canon, día de facturación, vigencia, **garantía** (se cobra sin factura y queda
+  como saldo a favor del inquilino en su cuenta por cobrar), **incremento anual** configurable, recargo por mora.
+- **Contratos de venta** (`VTA-{seq:5}`): precio, entrada, número de cuotas, tasa anual (cuota fija, método francés; tasa 0 = cuotas
+  iguales) y **tabla de amortización**.
+- **Cuotas** y **cobranza recurrente**: una corrida factura los cánones y cuotas vencidas (idempotente por contrato y cuota) con el
+  servicio configurado en el contrato (el IVA lo define el producto, no el código); cobros aplicados a la cuota; **cartera vencida**
+  por inquilino/comprador con días de atraso y facturación del recargo por mora.
+- **Mantenimiento** (`MNT-{seq:5}`): solicitudes por propiedad con prioridad, proveedor asignado, costo, fotos y a cargo de
+  inquilino / propietario / empresa; si es del inquilino, se le factura.
+- Reportes: ocupación y renta mensual, cartera vencida, ingresos por propiedad.
+
+## Comercio y distribución (`verticals/distribution`, código `distribution`)
+- **Vendedores** (sobre terceros, con usuario), bodega móvil opcional y plan de comisiones.
+- **POS**: terminales (sucursal, bodega, caja de bancos, cuenta para tarjetas/transferencias, cliente por defecto de tipo
+  consumidor final), **turnos de caja** (apertura con fondo, ventas, cierre con conteo, sobrante/faltante), venta rápida por código
+  de barras con varios medios de pago y vuelto: emite la factura (inventario, cartera, asiento y comprobante electrónico por los
+  módulos existentes) y registra el cobro en la caja del turno.
+- **Rutas de venta**: clientes por ruta en orden de visita y días de la semana; **plan del día** del vendedor; registro de visita
+  (venta, sin venta con motivo) y **autoventa** desde la bodega del vendedor. API lista para la app móvil.
+- **Comisiones**: planes con base facturado o cobrado, tasa general y tasas por categoría o producto; atribución de cada factura
+  al vendedor (POS, ruta o cliente asignado a la ruta); notas de crédito descuentan; **liquidación por período** con aprobación y
+  asiento (gasto de comisiones contra comisiones por pagar).
+
+## Entidades
+Óptica/clínicas: `patient`, `practitioner`, `practitioner_schedule`, `appointment_type`, `appointment`, `record_template`,
+`encounter`, `encounter_addendum`, `prescription`, `lab_order`.
+Inmobiliaria: `property`, `lease`, `sale_contract`, `installment`, `maintenance_request`.
+Distribución: `seller`, `pos_terminal`, `pos_session`, `pos_sale`, `route`, `route_customer`, `route_visit`, `commission_plan`,
+`sale_attribution`, `commission_run`, `commission_line`.
+
+## Endpoints
+`/optics`: `patients` (CRUD, `/:id/timeline`, `/:id/measurements`), `practitioners` (+ `schedule`), `appointment-types`, `appointments`
+(`?from&to&practitionerId`, `/slots`, `/:id/status`, `/:id/reschedule`, `/:id/invoice`), `record-templates`, `encounters` (CRUD,
+`/:id/sign`, `/:id/addenda`), `prescriptions` (+ impresión por plantilla), `lab-orders` (CRUD, `/:id/status`, `/:id/bill`), `reports/agenda`.
+`/real-estate`: `properties`, `leases` (CRUD, `/:id/activate`, `/:id/deposit`, `/:id/terminate`), `sales` (CRUD, `/:id/activate`,
+`/:id/schedule`), `installments` (`?contractId`), `billing/run`, `collections` (cobro de cuotas), `late-fees/run`, `maintenance` (CRUD,
+`/:id/status`, `/:id/charge`), `reports/occupancy`, `reports/arrears`, `reports/income`.
+`/distribution`: `sellers`, `pos/terminals`, `pos/sessions` (`/open`, `/:id/close`, `/:id/report`), `pos/sales`, `routes` (CRUD con
+clientes), `mobile/day-plan`, `visits`, `commission-plans`, `commissions/runs` (`/calculate`, `/:id/approve`), `reports/sellers`.
+
+## Pantallas
+Óptica/clínicas: agenda semanal por profesional, pacientes (ficha, historia, atenciones, recetas, mediciones, órdenes), editor de
+atención según plantilla, recetas, órdenes de laboratorio, configuración (profesionales y horarios, tipos de cita, plantillas).
+Inmobiliaria: propiedades, arriendos, ventas con tabla de amortización, cobranza (corrida de facturación, cartera vencida, cobros),
+mantenimiento, reportes. Distribución: POS (pantalla de caja), turnos de caja, rutas y plan del día, visitas, vendedores,
+comisiones (planes y liquidaciones).
+
+## Tests 6b
+Unitarios: amortización francesa y cuotas iguales, períodos de arriendo con incremento anual, mora, horarios libres y cruces de
+citas, validación de valores contra plantilla, cálculo de comisiones (base, tasas por categoría, notas de crédito), cuadre de caja.
+Integración: paciente → cita → atención firmada (inmodificable, adenda) → receta → orden de laboratorio → venta con abono;
+arriendo con garantía, facturación idempotente con incremento anual, cobro y mora; venta en cuotas con amortización;
+mantenimiento facturado al inquilino; turno de caja con ventas en efectivo y tarjeta y cierre con faltante; ruta con autoventa;
+liquidación de comisiones con su asiento.

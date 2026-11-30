@@ -13,6 +13,8 @@
   --color-primary: #0e5a6b;
   --color-primary-strong: #0a4655;
   --color-primary-wash: #e6f0f2;
+  /* single-series chart marks: brand teal family, validated (lightness band, chroma floor, 3:1 contrast on white) */
+  --color-chart: #1a8aa6;
   --color-ok: #1f7a4d;
   --color-ok-wash: #e7f4ec;
   --color-warn: #8a5a00;

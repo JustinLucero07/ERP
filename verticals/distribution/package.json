@@ -1,0 +1,27 @@
+{
+  "name": "@erp/distribution",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": { "source": "./src/index.ts", "default": "./dist/index.js" },
+    "./contracts": { "source": "./src/contracts/index.ts", "default": "./dist/contracts/index.js" }
+  },
+  "scripts": {
+    "build": "swc src -d dist --strip-leading-paths --config-file ../../.swcrc",
+    "dev": "swc src -d dist --strip-leading-paths --config-file ../../.swcrc -w",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@erp/accounting": "workspace:*",
+    "@erp/core": "workspace:*",
+    "@erp/inventory": "workspace:*",
+    "@erp/sales": "workspace:*",
+    "@erp/kernel": "workspace:*",
+    "@erp/module-sdk": "workspace:*",
+    "@nestjs/common": "^12.6.3",
+    "@nestjs/swagger": "^12.1.3",
+    "drizzle-orm": "^0.45.4",
+    "zod": "^4.6.7"
+  }
+}

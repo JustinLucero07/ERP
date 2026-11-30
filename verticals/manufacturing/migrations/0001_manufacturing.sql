@@ -66,7 +66,7 @@ create table manufacturing.production_order (
   source_warehouse_id uuid          not null references core.warehouse (id),
   output_warehouse_id uuid          not null references core.warehouse (id),
   planned_date        date          not null,
-  status              text          not null default 'draft' check (status in ('draft', 'released', 'posted', 'cancelled')),
+  status              text          not null default 'draft' check (status in ('draft', 'released', 'posted', 'cancelled', 'voided')),
   lot_code            text,
   lot_expiry          date,
   actual_qty          numeric(20,6),

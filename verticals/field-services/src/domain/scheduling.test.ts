@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { addUnits, billingPeriodsDue, conflicts, occurrences, overlaps } from './scheduling.js';
+import { zonedToUtc } from './time.js';
 
 describe('field services scheduling', () => {
   it('generates visits by day, week and month (end of month safe)', () => {
@@ -26,5 +27,10 @@ describe('field services scheduling', () => {
     });
     expect(billingPeriodsDue('2026-01-15', 3, '2026-01-14').periods).toEqual([]);
     expect(billingPeriodsDue('2026-01-01', 1, '2026-12-31', '2026-02-15').periods).toHaveLength(2);
+  });
+
+  it('converts local visit times to UTC', () => {
+    expect(zonedToUtc('2026-03-02', '08:30', 'America/Guayaquil')).toBe('2026-03-02T13:30:00.000Z');
+    expect(zonedToUtc('2026-07-01', '08:00', 'Europe/Madrid')).toBe('2026-07-01T06:00:00.000Z');
   });
 });

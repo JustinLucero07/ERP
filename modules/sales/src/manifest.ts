@@ -10,8 +10,9 @@ import { ReceivablesService } from './application/receivables.service.js';
 import { SalesCompanyCreated, SalesModuleEnabled, SalesSetup } from './application/setup.handlers.js';
 import { SalesPortService } from './application/sales-port.service.js';
 import { SalesPortToken } from './contracts/index.js';
+import { ReceivablesWidget, SALES_DATASETS, SalesMonthWidget, SalesTrendWidget, TopCustomersWidget } from './insights.js';
 
-const providers = [SalesPortService, SalesCommon, SalesOrdersService, SalesInvoicesService, ReceivablesService, SalesSetup, SalesCompanyCreated, SalesModuleEnabled];
+const providers = [SalesMonthWidget, SalesTrendWidget, TopCustomersWidget, ReceivablesWidget, SalesPortService, SalesCommon, SalesOrdersService, SalesInvoicesService, ReceivablesService, SalesSetup, SalesCompanyCreated, SalesModuleEnabled];
 
 @Module({ imports: [CoreModule], controllers: [SalesController], providers, exports: providers })
 export class SalesModule {}
@@ -24,6 +25,13 @@ export const salesManifest = defineModule({
   dependsOn: ['core', 'inventory'],
   migrationsDir: fileURLToPath(new URL('../migrations', import.meta.url)),
   nestModule: SalesModule,
+  datasets: SALES_DATASETS,
+  widgets: [
+    { code: 'sales.month', label: 'Ventas del mes', permission: 'sales.invoice.read', size: 'sm', order: 10, provider: SalesMonthWidget },
+    { code: 'sales.trend', label: 'Ventas de los últimos 12 meses', permission: 'sales.invoice.read', size: 'lg', order: 11, provider: SalesTrendWidget },
+    { code: 'sales.top_customers', label: 'Mejores clientes del año', permission: 'sales.invoice.read', size: 'md', order: 12, provider: TopCustomersWidget },
+    { code: 'sales.receivables', label: 'Cartera por antigüedad', permission: 'sales.receivable.read', size: 'md', order: 13, provider: ReceivablesWidget },
+  ],
   provides: [{ port: SalesPortToken, implementation: SalesPortService }],
   entities: [
     { code: 'sales.quotation', label: 'entity.quotation', numbering: true, customFields: true, audit: true },

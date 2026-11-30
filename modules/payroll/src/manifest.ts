@@ -10,8 +10,9 @@ import { LeavesService, SettlementsService } from './application/leaves.service.
 import { RunsService } from './application/runs.service.js';
 import { PayrollRulesPort } from './contracts/index.js';
 import { GenericPayrollRules } from './domain/generic-rules-provider.js';
+import { PAYROLL_DATASETS, PayrollWidget } from './insights.js';
 
-const providers = [EmployeesService, ConceptsService, RunsService, LeavesService, SettlementsService, GenericPayrollRules, PayrollCompanyCreated, PayrollModuleEnabled];
+const providers = [PayrollWidget, EmployeesService, ConceptsService, RunsService, LeavesService, SettlementsService, GenericPayrollRules, PayrollCompanyCreated, PayrollModuleEnabled];
 
 @Module({ imports: [CoreModule], controllers: [PayrollController], providers, exports: providers })
 export class PayrollModule {}
@@ -24,6 +25,8 @@ export const payrollManifest = defineModule({
   dependsOn: ['core'],
   migrationsDir: fileURLToPath(new URL('../migrations', import.meta.url)),
   nestModule: PayrollModule,
+  datasets: PAYROLL_DATASETS,
+  widgets: [{ code: 'payroll.cost', label: 'Nómina', permission: 'payroll.run.read', size: 'sm', order: 40, provider: PayrollWidget }],
   provides: [{ port: PayrollRulesPort, implementation: GenericPayrollRules }],
   entities: [
     { code: 'payroll.employee', label: 'entity.payroll_employee', customFields: true, audit: true },

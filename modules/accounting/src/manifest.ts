@@ -13,8 +13,9 @@ import { PostingService } from './application/posting.service.js';
 import { ReportsService } from './application/reports.service.js';
 import { AccountingPortToken, ChartOfAccountsTemplatePort } from './contracts/index.js';
 import { GenericChartOfAccounts } from './domain/generic-chart-provider.js';
+import { ACCOUNTING_DATASETS, MonthResultWidget, OPENING_BALANCE_COLUMNS, OpeningBalancesImporter } from './insights.js';
 
-const providers = [
+const providers = [MonthResultWidget, OpeningBalancesImporter, 
   ChartService, PeriodsService, JournalService, PostingService, ReportsService, ClosingService, AccountingPortService, GenericChartOfAccounts,
   AccountingCompanyCreated, AccountingModuleEnabled, ...POSTING_SUBSCRIPTIONS.map(([, h]) => h),
 ];
@@ -30,6 +31,12 @@ export const accountingManifest = defineModule({
   dependsOn: ['core', 'inventory?', 'purchasing?', 'sales?', 'payroll?'],
   migrationsDir: fileURLToPath(new URL('../migrations', import.meta.url)),
   nestModule: AccountingModule,
+  datasets: ACCOUNTING_DATASETS,
+  widgets: [{ code: 'accounting.month_result', label: 'Resultado del mes', permission: 'accounting.report.read', size: 'sm', order: 35, provider: MonthResultWidget }],
+  importers: [
+    { code: 'accounting.opening_balances', label: 'Saldos iniciales contables', description: 'Un asiento de apertura con los saldos de cada cuenta; debe cuadrar.', permission: 'accounting.entry.post',
+      columns: OPENING_BALANCE_COLUMNS, unit: 'all', handler: OpeningBalancesImporter, order: 40, params: [{ key: 'date', label: 'la fecha del asiento de apertura', type: 'date', required: true }] },
+  ],
   provides: [
     { port: AccountingPortToken, implementation: AccountingPortService },
     { port: ChartOfAccountsTemplatePort, implementation: GenericChartOfAccounts },

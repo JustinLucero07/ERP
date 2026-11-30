@@ -181,6 +181,14 @@ export class CatalogService implements OnModuleInit {
     return { created: created.length };
   }
 
+  /** Ids of the products with these codes (case-insensitive). */
+  async idsByCode(codes: string[]) {
+    const lower = [...new Set(codes.map((c) => c.toLowerCase()))];
+    const rows = await this.db.q.select({ id: product.id }).from(product)
+      .where(and(eq(product.companyId, this.db.companyId), isNull(product.deletedAt), inArray(sql`lower(${product.code})`, lower)));
+    return rows.map((r) => r.id);
+  }
+
   async productInfo(ids: string[]): Promise<ProductInfo[]> {
     if (!ids.length) return [];
     const rows = await this.db.q.select({ p: product, baseUomCode: uom.code }).from(product).innerJoin(uom, eq(uom.id, product.baseUomId))

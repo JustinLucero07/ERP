@@ -84,6 +84,14 @@ export interface InventoryPort {
   lotMoves(productId: string, lotCode: string): Promise<LotMove[]>;
   /** Converts a quantity of `uomId` to the product's base unit. */
   toBaseQty(productId: string, uomId: string, qty: string): Promise<string>;
+  /** Products by code (case-insensitive), for imports and integrations. */
+  productsByCode(codes: string[]): Promise<ProductInfo[]>;
+  /** Returns the product with that code, creating it when missing (example data, imports). Unit and taxes by code. */
+  ensureProduct(input: EnsureProductInput): Promise<ProductInfo>;
+}
+export interface EnsureProductInput {
+  code: string; name: string; type: 'stockable' | 'consumable' | 'service'; uomCode: string; salePrice?: string | null; saleTaxCode?: string | null; purchaseTaxCode?: string | null;
+  tracking?: 'none' | 'lot' | 'serial'; trackExpiry?: boolean; barcode?: string | null;
 }
 
 export const InventoryPortToken = definePort<InventoryPort>('inventory.InventoryPort');

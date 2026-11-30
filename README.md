@@ -15,7 +15,7 @@ cp .env.example .env          # valores de desarrollo; JWT_SECRET debe cambiarse
 pnpm infra:up                 # Postgres 18 (55432), Valkey (56379), SeaweedFS S3 (58333), Gotenberg PDF (53000) y Mailpit (58025)
 pnpm build                    # compila todos los paquetes
 pnpm db:migrate               # crea el rol erp_app, aplica migraciones y sincroniza módulos/permisos
-pnpm seed:demo                # tenant demo con dos empresas (fábrica química y óptica)
+pnpm seed:demo                # tenant demo con cuatro empresas (fábrica química, fumigadora, óptica e inmobiliaria)
 pnpm dev                      # API :3001, worker, simulador SRI :58090 y web :3000 en modo watch
 ```
 
@@ -35,6 +35,12 @@ Usuarios demo:
 | `admin@demo.local` | `Admin12345` | Administrador general (todas las empresas) |
 | `vendedor@demo.local` | `Vendedor123` | Solo Sucursal Norte de Demo Química; crea terceros y pide aprobaciones |
 | `compras@demo.local` | `Compras123` | Jefe de compras de Demo Química: aprueba proveedores y órdenes de más de 1.000 |
+| `tecnico@demo.local` | `Tecnico123` | Técnico de campo de Demo Fumigaciones: solo ve y completa sus órdenes de trabajo |
+| `caja@demo.local` | `Demo12345` | Cajera del punto de venta de Demo Química |
+| `ruta@demo.local` | `Demo12345` | Vendedor de ruta de Demo Química (plan del día, autoventa, cobros) |
+| `optometra@demo.local` | `Demo12345` | Optometrista de Demo Óptica: historia clínica, recetas; firma sus atenciones |
+| `recepcion@demo.local` | `Demo12345` | Recepción de Demo Óptica: agenda, pacientes, laboratorio y facturación; no ve la historia clínica |
+| `propiedades@demo.local` | `Demo12345` | Administración de propiedades de Demo Inmobiliaria |
 
 Demo Química viene configurada sin código: campos propios (categoría, días de crédito, registro sanitario), numeración
 `TER-00001`, reglas, el flujo "Alta de proveedores" con aprobación del jefe de compras y una plantilla de impresión.
@@ -90,6 +96,62 @@ por otro usuario** (separación de funciones), contabilizado y pagado desde el B
   Roles especiales para pagar el décimo tercero y el décimo cuarto provisionados.
 - **Liquidaciones**: vista previa y emisión; el empleado queda inactivo y el finiquito se contabiliza.
 
+### Verticales: manufactura y servicios en campo (Fase 6a)
+
+Los verticales son paquetes en `verticals/` que se activan por empresa (Configuración → Módulos) sin tocar el núcleo: declaran
+sus entidades, eventos, permisos, menús y reglas contables, y usan inventario, ventas y contabilidad solo a través de sus puertos.
+
+**Manufactura** (Demo Química):
+- **Fórmulas**: componentes por cantidad del lote base o por porcentaje, materia prima y envases, merma por componente, mano de
+  obra por lote e indirectos; cada cambio sube la versión. **Ficha técnica** imprimible (plantilla editable en Personalización).
+- **Órdenes de producción**: calculan los insumos con merma y avisan los faltantes (la orden OP-2026-00002 está liberada sin
+  envases suficientes); control de calidad con los parámetros del producto (pH, densidad, viscosidad) que bloquea el cierre si
+  algo sale de rango, salvo dispensa con motivo; el cierre consume por FEFO, crea el lote (`PT-001-261128-01`) con su vencimiento
+  y lo ingresa al **costo real** (materiales + envases + mano de obra + indirectos) con su asiento. Se puede reversar.
+- **Trazabilidad**: del lote producido a los lotes de materia prima y su proveedor, y hacia adelante hasta la factura del cliente.
+  Rendimiento y desvío de consumo por lote. **Registros sanitarios** con alerta de vencimiento.
+
+**Servicios en campo** (Demo Fumigaciones del Pacífico, otra empresa de la misma instalación):
+- **Contratos** con frecuencia, áreas, valor, cuadrilla y checklist; **Programar** genera las visitas a la hora preferida sin
+  cruzar horarios (un técnico nunca queda en dos visitas a la vez).
+- **Calendario** semanal y **órdenes de trabajo**: checklist con puntos obligatorios, observaciones, fotos (adjuntos), insumos que
+  descargan inventario a su costo, horas y **firma de conformidad** dibujada en pantalla; trabajo adicional facturable.
+- **Facturación recurrente**: Contratos → *Facturar períodos* emite una factura por contrato y período, una sola vez.
+- **Rentabilidad por cliente**: facturado contra insumos y mano de obra de las visitas realizadas.
+- **App móvil**: el técnico (`tecnico@demo.local`) usa la misma API (`GET /field-services/mobile/my-orders`, `start`, `complete`
+  y `POST /records/field_services.work_order/:id/attachments` para las fotos) y solo puede operar sus propias órdenes.
+
+### Verticales: óptica y clínicas, inmobiliaria, comercio y distribución (Fase 6b)
+
+**Óptica, salud y clínicas** (Demo Óptica; también sirve para consultorios: lo que cambia son las plantillas y los tipos de cita):
+- **Agenda** semanal por profesional, dentro de su horario y sin cruces (el sobreturno se marca explícitamente); confirmar, atendida,
+  no asistió, cancelar con motivo, reprogramar con los horarios libres y **facturar la consulta** con su pago.
+- **Pacientes** con número de historia, línea de tiempo, **historia clínica configurable** (Configuración → plantillas con secciones y
+  campos: texto, número con unidad y rango, lista, sí/no, fecha, refracción OD/OI, signos vitales). Una atención **firmada no se
+  modifica** (también lo impide la base de datos): se corrige con **adendas**. Solo el profesional que atendió la firma.
+- **Recetas** ópticas (la refracción de la atención se registra una sola vez) y de medicamentos, imprimibles; **mediciones** con su
+  evolución. **Órdenes de laboratorio** (envío, recepción con costo y resultados, entrega) y **venta con abono** del armazón (sale
+  del inventario) y las lunas.
+- Recepción (`recepcion@demo.local`) no ve la historia clínica; la optometrista (`optometra@demo.local`) sí.
+
+**Inmobiliaria y arriendos** (Demo Inmobiliaria Los Ceibos, otra empresa de la instalación):
+- **Propiedades** en edificios, con estado comercial e inquilino vigente; **ocupación** y renta mensual.
+- **Arriendos** con incremento anual, prorrateo del último mes, **garantía** (se cobra sin factura y queda como saldo a favor del
+  inquilino), mora con días de gracia y terminación anticipada. **Ventas en cuotas** con tabla de amortización (método francés).
+  El IVA lo define el servicio de cada contrato (vivienda 0 %, local comercial 15 % en el demo), no el código.
+- **Cobranza**: corrida de facturación de cuotas vencidas (cada cuota una sola vez), cobros aplicados a la cuota más antigua, carga de
+  mora y **cartera vencida** por antigüedad (el demo tiene un inquilino con dos meses atrasados). **Mantenimiento** con proveedor,
+  fotos y facturación al inquilino cuando es a su cargo. Ingresos por propiedad.
+
+**Comercio y distribución** (Demo Química):
+- **Punto de venta**: la cajera (`caja@demo.local`) abre su turno con fondo, vende por código de barras o búsqueda, cobra con varios
+  medios de pago y vuelto (la factura, el inventario, la cartera, el asiento y el comprobante electrónico los generan los módulos de
+  siempre) y cierra con arqueo. Si el pago no cubre el total no se emite nada. **Turnos de caja** con reporte X/Z.
+- **Rutas de venta**: clientes en orden de visita y días; **plan del día** con el saldo de cada cliente, visitas con autoventa desde
+  la bodega del vendedor, cobro y motivo de no venta (API lista para la app móvil: `GET /distribution/mobile/day-plan`, `POST /distribution/visits`).
+- **Comisiones**: planes con base facturado o cobrado y tasas por categoría o producto; liquidación por período (atribuye cada factura
+  al vendedor del POS, de la ruta o del cliente), **aprobada por otro usuario** y contabilizada (gasto contra comisiones por pagar).
+
 ## Tests
 
 ```bash
@@ -114,3 +176,4 @@ pnpm typecheck
 10. [Plan de la Fase 3](docs/architecture/10-phase-3-plan.md) — ventas, cartera y facturación electrónica SRI
 11. [Plan de la Fase 4](docs/architecture/11-phase-4-plan.md) — contabilidad, matriz contable y bancos
 12. [Plan de la Fase 5](docs/architecture/12-phase-5-plan.md) — nómina y talento humano
+13. [Plan de la Fase 6](docs/architecture/13-phase-6-plan.md) — verticales: manufactura, servicios en campo, óptica/clínicas, inmobiliaria y distribución
