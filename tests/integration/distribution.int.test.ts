@@ -54,6 +54,34 @@ describe('Fase 6b — distribución: POS con turnos de caja, rutas con autoventa
   }, 90_000);
   afterAll(async () => x?.api.close());
 
+  // Route visits use a fixed past date (2026-12-07) and the POS sells with today's date: the route runs first so the
+  // invoices of the shared emission point keep their dates in order on any day the suite runs.
+  it('plans the seller day and records visits: van sale with payment, no sale needs a reason', async () => {
+    const plan = await x.admin.post('/distribution/commission-plans', { code: 'STD', name: 'Comisión estándar', basis: 'invoiced', defaultRate: '3', rules: [{ categoryId: ids.premium, rate: '5' }] });
+    const sl = await x.admin.post('/distribution/sellers', { party: { idType: 'national_id', idNumber: VALID.cedula, legalName: 'Andrés Mora' }, userId: ids.sellerUser, code: 'V01',
+      commissionPlanId: plan.body.id, warehouseId: x.wh2, cashAccountId: ids.van });
+    expect(sl.status).toBe(201);
+    ids.seller = sl.body.id;
+    const r = await x.admin.post('/distribution/routes', { code: 'R-NORTE', name: 'Ruta norte', sellerId: ids.seller, weekdays: [1, 4], customers: [{ customerId: ids.shop }] });
+    expect(r.status).toBe(201);
+    ids.route = r.body.id;
+    // Monday 2026-12-07 is a route day; Tuesday is not
+    expect((await seller.get('/distribution/mobile/day-plan?date=2026-12-08')).body.routes).toEqual([]);
+    const plan7 = (await seller.get('/distribution/mobile/day-plan?date=2026-12-07')).body;
+    expect(plan7.routes[0].stops).toEqual([expect.objectContaining({ name: 'Tienda Don Pepe', visit: null, balance: '0.00' })]);
+    expect((await seller.post('/distribution/visits', { routeId: ids.route, customerId: ids.shop, date: '2026-12-07', status: 'no_sale' })).body.error.code).toBe('VALIDATION');
+    // 10 × 10 + 5 × 20 = 200 + 15 % = 230 ; pays 100 in cash
+    const v = await seller.post('/distribution/visits', { routeId: ids.route, customerId: ids.shop, date: '2026-12-07', status: 'sold',
+      lines: [{ productId: ids.soap, qty: '10' }, { productId: ids.perfume, qty: '5' }], payment: { method: 'cash', amount: '100' }, latitude: '-0.180653', longitude: '-78.467834' });
+    expect(v.status).toBe(201);
+    expect(v.body).toMatchObject({ status: 'sold', amount: '230.000000', collected: '100.000000' });
+    ids.routeInvoice = v.body.invoiceId;
+    expect(Number((await x.admin.get(`/inventory/stock?productId=${ids.soap}&warehouseId=${x.wh2}`)).body[0].qty)).toBe(90);  // from the van
+    expect((await seller.post('/distribution/visits', { routeId: ids.route, customerId: ids.shop, date: '2026-12-07', status: 'no_sale', noSaleReason: 'Cerrado' })).body.error.code)
+      .toBe('ALREADY_VISITED');
+    expect((await seller.get('/distribution/mobile/day-plan?date=2026-12-07')).body.routes[0].stops[0]).toMatchObject({ balance: '130.00', visit: expect.objectContaining({ status: 'sold' }) });
+  });
+
   it('runs a cash session: mixed payments with change, nothing issued when payment is short, cash-up with shortage', async () => {
     const t = await x.admin.post('/distribution/pos/terminals', { code: 'POS1', name: 'Caja 1', branchId: x.branch1, warehouseId: x.wh1, cashAccountId: ids.box, cardAccountId: ids.bank,
       defaultCustomerId: ids.fc });
@@ -82,32 +110,6 @@ describe('Fase 6b — distribución: POS con turnos de caja, rutas con autoventa
     expect(closed.body).toMatchObject({ status: 'closed', expectedCash: '63.000000', difference: '-3.000000' });
     expect((await cashier.post('/distribution/pos/sales', { sessionId: ids.session, lines: [{ productId: ids.soap, qty: '1' }], payments: [{ method: 'cash', amount: '20' }] })).body.error.code)
       .toBe('SESSION_CLOSED');
-  });
-
-  it('plans the seller day and records visits: van sale with payment, no sale needs a reason', async () => {
-    const plan = await x.admin.post('/distribution/commission-plans', { code: 'STD', name: 'Comisión estándar', basis: 'invoiced', defaultRate: '3', rules: [{ categoryId: ids.premium, rate: '5' }] });
-    const sl = await x.admin.post('/distribution/sellers', { party: { idType: 'national_id', idNumber: VALID.cedula, legalName: 'Andrés Mora' }, userId: ids.sellerUser, code: 'V01',
-      commissionPlanId: plan.body.id, warehouseId: x.wh2, cashAccountId: ids.van });
-    expect(sl.status).toBe(201);
-    ids.seller = sl.body.id;
-    const r = await x.admin.post('/distribution/routes', { code: 'R-NORTE', name: 'Ruta norte', sellerId: ids.seller, weekdays: [1, 4], customers: [{ customerId: ids.shop }] });
-    expect(r.status).toBe(201);
-    ids.route = r.body.id;
-    // Monday 2026-12-07 is a route day; Tuesday is not
-    expect((await seller.get('/distribution/mobile/day-plan?date=2026-12-08')).body.routes).toEqual([]);
-    const plan7 = (await seller.get('/distribution/mobile/day-plan?date=2026-12-07')).body;
-    expect(plan7.routes[0].stops).toEqual([expect.objectContaining({ name: 'Tienda Don Pepe', visit: null, balance: '0.00' })]);
-    expect((await seller.post('/distribution/visits', { routeId: ids.route, customerId: ids.shop, date: '2026-12-07', status: 'no_sale' })).body.error.code).toBe('VALIDATION');
-    // 10 × 10 + 5 × 20 = 200 + 15 % = 230 ; pays 100 in cash
-    const v = await seller.post('/distribution/visits', { routeId: ids.route, customerId: ids.shop, date: '2026-12-07', status: 'sold',
-      lines: [{ productId: ids.soap, qty: '10' }, { productId: ids.perfume, qty: '5' }], payment: { method: 'cash', amount: '100' }, latitude: '-0.180653', longitude: '-78.467834' });
-    expect(v.status).toBe(201);
-    expect(v.body).toMatchObject({ status: 'sold', amount: '230.000000', collected: '100.000000' });
-    ids.routeInvoice = v.body.invoiceId;
-    expect(Number((await x.admin.get(`/inventory/stock?productId=${ids.soap}&warehouseId=${x.wh2}`)).body[0].qty)).toBe(90);  // from the van
-    expect((await seller.post('/distribution/visits', { routeId: ids.route, customerId: ids.shop, date: '2026-12-07', status: 'no_sale', noSaleReason: 'Cerrado' })).body.error.code)
-      .toBe('ALREADY_VISITED');
-    expect((await seller.get('/distribution/mobile/day-plan?date=2026-12-07')).body.routes[0].stops[0]).toMatchObject({ balance: '130.00', visit: expect.objectContaining({ status: 'sold' }) });
   });
 
   it('settles commissions by plan and category; another user approves; the entry is reversed when voided', async () => {

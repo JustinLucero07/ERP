@@ -10,19 +10,23 @@ import { EcController } from './api/ec.controller.js';
 import { CertificatesService } from './application/certificates.service.js';
 import { EcContext } from './application/ec-context.service.js';
 import { EdocumentsService } from './application/edocuments.service.js';
+import { WaybillsService } from './application/waybills.service.js';
+import { FilingsService } from './application/filings.service.js';
 import {
-  EcInvoiceVoided, EcRegisterCreditNote, EcRegisterInvoice, EcRegisterWithholding, EcSendCreditNote, EcSendInvoice, EcSendWithholding, EcSupplierInvoiceVoided,
+  EcDebitNoteVoided, EcInvoiceVoided, EcRegisterCreditNote, EcRegisterDebitNote, EcRegisterInvoice, EcRegisterWithholding, EcSendCreditNote, EcSendDebitNote, EcSendInvoice,
+  EcSendWithholding, EcSupplierInvoiceVoided, EcRegisterPurchaseSettlement, EcSendPurchaseSettlement, EcSendWaybill,
 } from './application/handlers.js';
 import { EcTaxIdValidator } from './ec-tax-id.validator.js';
 import { SeedEcuadorCompanyHandler } from './seed-company.handler.js';
 import { EcSettings } from './settings.js';
 
-const handlers = [EcRegisterInvoice, EcRegisterCreditNote, EcRegisterWithholding, EcInvoiceVoided, EcSupplierInvoiceVoided, EcSendInvoice, EcSendCreditNote, EcSendWithholding];
+const handlers = [EcRegisterInvoice, EcRegisterCreditNote, EcRegisterDebitNote, EcRegisterWithholding, EcInvoiceVoided, EcDebitNoteVoided, EcSupplierInvoiceVoided,
+  EcSendInvoice, EcSendCreditNote, EcSendDebitNote, EcSendWithholding, EcRegisterPurchaseSettlement, EcSendPurchaseSettlement, EcSendWaybill];
 
 @Module({
   imports: [CoreModule],
   controllers: [EcController],
-  providers: [EcTaxIdValidator, EcChartOfAccounts, EcPayrollRules, SeedEcuadorCompanyHandler, EcContext, CertificatesService, EdocumentsService, ...handlers],
+  providers: [EcTaxIdValidator, EcChartOfAccounts, EcPayrollRules, SeedEcuadorCompanyHandler, EcContext, CertificatesService, EdocumentsService, WaybillsService, FilingsService, ...handlers],
   exports: [EdocumentsService],
 })
 export class EcuadorLocalizationModule {}
@@ -31,7 +35,7 @@ export const ecuadorManifest = defineModule({
   code: 'loc-ec',
   kind: 'localization',
   localizationCode: 'ec',
-  version: '0.2.0',
+  version: '0.3.0',
   label: 'Localización Ecuador',
   dependsOn: ['core'],
   migrationsDir: fileURLToPath(new URL('../migrations', import.meta.url)),
@@ -39,24 +43,33 @@ export const ecuadorManifest = defineModule({
   settings: EcSettings,
   provides: [{ port: TaxIdValidatorPort, implementation: EcTaxIdValidator }, { port: ChartOfAccountsTemplatePort, implementation: EcChartOfAccounts },
     { port: PayrollRulesPort, implementation: EcPayrollRules }],
-  entities: [{ code: 'ec.edocument', label: 'entity.ec_edocument', audit: true }],
+  entities: [{ code: 'ec.edocument', label: 'entity.ec_edocument', audit: true }, { code: 'ec.waybill', label: 'entity.ec_waybill', numbering: true, audit: true }],
   events: {
+    publishes: ['ec.waybill.issued', 'ec.waybill.voided'],
     subscribes: [
       { event: 'core.company.created', handler: SeedEcuadorCompanyHandler, mode: 'sync' },
       { event: 'sales.invoice.issued', handler: EcRegisterInvoice, mode: 'sync' },
       { event: 'sales.credit_note.issued', handler: EcRegisterCreditNote, mode: 'sync' },
+      { event: 'sales.debit_note.issued', handler: EcRegisterDebitNote, mode: 'sync' },
+      { event: 'purchasing.purchase_settlement.issued', handler: EcRegisterPurchaseSettlement, mode: 'sync' },
       { event: 'purchasing.withholding.issued', handler: EcRegisterWithholding, mode: 'sync' },
+      { event: 'sales.debit_note.voided', handler: EcDebitNoteVoided, mode: 'sync' },
       { event: 'sales.invoice.voided', handler: EcInvoiceVoided, mode: 'sync' },
       { event: 'purchasing.invoice.voided', handler: EcSupplierInvoiceVoided, mode: 'sync' },
       { event: 'sales.invoice.issued', handler: EcSendInvoice, mode: 'async' },
       { event: 'sales.credit_note.issued', handler: EcSendCreditNote, mode: 'async' },
+      { event: 'sales.debit_note.issued', handler: EcSendDebitNote, mode: 'async' },
+      { event: 'purchasing.purchase_settlement.issued', handler: EcSendPurchaseSettlement, mode: 'async' },
       { event: 'purchasing.withholding.issued', handler: EcSendWithholding, mode: 'async' },
+      { event: 'ec.waybill.issued', handler: EcSendWaybill, mode: 'async' },
     ],
   },
-  permissions: ['ec.document.read', 'ec.document.manage', 'ec.certificate.manage'],
+  permissions: ['ec.document.read', 'ec.document.manage', 'ec.certificate.manage', 'ec.waybill.read', 'ec.waybill.write', 'ec.filing.read'],
   menus: [{
     id: 'ec', label: 'menu.einvoicing', icon: 'einvoicing', children: [
       { id: 'ec.documents', label: 'menu.edocuments', route: '/ec/documents', permission: 'ec.document.read' },
+      { id: 'ec.waybills', label: 'menu.waybills', route: '/ec/waybills', permission: 'ec.waybill.read' },
+      { id: 'ec.filings', label: 'menu.filings', route: '/ec/filings', permission: 'ec.filing.read' },
       { id: 'ec.settings', label: 'menu.einvoicingSettings', route: '/ec/settings', permission: 'ec.certificate.manage' },
     ],
   }],

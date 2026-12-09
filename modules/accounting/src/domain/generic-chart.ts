@@ -28,7 +28,7 @@ export const GENERIC_CHART: ChartOfAccountsTemplate = {
   defaults: {
     receivable: '1.2.01', payable: '2.1.01', revenue: '4.1', sales_returns: '4.2', cost_of_sales: '5.1', inventory: '1.3.01', goods_received: '2.1.02',
     price_variance: '5.2', purchase_expense: '5.4', inventory_adjustment: '5.3', tax_sales: '2.1.03', tax_purchases: '1.2.02', withholding_payable: '2.1.04',
-    cash: '1.1.02', bank_charges: '5.5', bank_income: '4.3', retained_earnings: '3.2', opening_balance: '3.4', year_result: '3.3', rounding: '5.6',
+    cash: '1.1.02', bank_charges: '5.5', bank_income: '4.3', other_income: '4.3', retained_earnings: '3.2', opening_balance: '3.4', year_result: '3.3', rounding: '5.6',
     payroll_expense: '5.7', payroll_employer_expense: '5.7', payroll_benefits_expense: '5.7', payroll_severance_expense: '5.7', payroll_payable: '2.1.05', iess_payable: '2.1.06',
     payroll_tax_payable: '2.1.04', provision_13: '2.1.05', provision_14: '2.1.05', provision_vacations: '2.1.05', employee_advances: '1.2.03',
   },

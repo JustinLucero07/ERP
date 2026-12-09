@@ -1,7 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { and, asc, eq, isNull } from 'drizzle-orm';
 import { APP_CONFIG, coreTables, DbService, SecretBox, type AppConfig } from '@erp/core';
-import { DomainError } from '@erp/kernel';
+import { DomainError, todayIn } from '@erp/kernel';
 import { EcSettings } from '../settings.js';
 import type { Issuer } from '../sri/documents.js';
 import { readP12, type Certificate } from '../sri/signer.js';
@@ -34,6 +34,15 @@ export class EcContext {
     });
   }
 
+  /** Today in the company's time zone. */
+  async today(): Promise<string> {
+    const tz = await this.db.memo(`ec:tz:${this.db.companyId}`, async () => {
+      const [c] = await this.db.q.select({ tz: coreTables.company.timezone }).from(coreTables.company).where(eq(coreTables.company.id, this.db.companyId));
+      return c?.tz ?? 'America/Guayaquil';
+    });
+    return todayIn(tz);
+  }
+
   async issuer(): Promise<Issuer> {
     const s = await this.settings();
     const [c] = await this.db.q.select().from(coreTables.company).where(eq(coreTables.company.id, this.db.companyId));
@@ -44,6 +53,7 @@ export class EcContext {
         .where(and(eq(coreTables.branch.companyId, c.id), isNull(coreTables.branch.deletedAt))).orderBy(asc(coreTables.branch.code)).limit(1);
       headOffice = formatAddress(main?.address);
     }
+    const providerRuc = s.softwareProviderRuc || this.config.SRI_SOFTWARE_PROVIDER_RUC || null;
     if (c.taxIdType !== 'tax_id' || !/^\d{13}$/.test(c.taxId)) {
       throw new DomainError('EC_ISSUER_RUC', 'La empresa debe tener un RUC de 13 dígitos para emitir comprobantes electrónicos', 'business_rule');
     }
@@ -51,6 +61,7 @@ export class EcContext {
       ruc: c.taxId, legalName: c.legalName, tradeName: c.tradeName, headOfficeAddress: headOffice ?? 'S/N',
       environment: s.environment === 'production' ? '2' : '1', obligadoContabilidad: s.obligadoContabilidad,
       contribuyenteEspecial: s.contribuyenteEspecial || null, rimpe: s.rimpe, agenteRetencion: s.agenteRetencion || null,
+      granContribuyente: s.granContribuyente || null, softwareProviderRuc: providerRuc && providerRuc !== c.taxId ? providerRuc : null,
     };
   }
 

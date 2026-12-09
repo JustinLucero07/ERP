@@ -20,7 +20,7 @@ export class SalesModule {}
 export const salesManifest = defineModule({
   code: 'sales',
   kind: 'module',
-  version: '0.1.0',
+  version: '0.2.0',
   label: 'Ventas',
   dependsOn: ['core', 'inventory'],
   migrationsDir: fileURLToPath(new URL('../migrations', import.meta.url)),
@@ -39,10 +39,11 @@ export const salesManifest = defineModule({
     { code: 'sales.delivery', label: 'entity.delivery', numbering: true, audit: true },
     { code: 'sales.invoice', label: 'entity.salesInvoice', numbering: true, customFields: true, audit: true },
     { code: 'sales.credit_note', label: 'entity.creditNote', numbering: true, audit: true },
+    { code: 'sales.debit_note', label: 'entity.debitNote', numbering: true, audit: true },
     { code: 'sales.collection', label: 'entity.collection', numbering: true, audit: true },
   ],
   events: {
-    publishes: ['sales.order.confirmed', 'sales.delivery.posted', 'sales.delivery.voided', 'sales.invoice.issued', 'sales.invoice.voided', 'sales.credit_note.issued', 'sales.payment.received', 'sales.payment.voided'],
+    publishes: ['sales.order.confirmed', 'sales.delivery.posted', 'sales.delivery.voided', 'sales.invoice.issued', 'sales.invoice.voided', 'sales.credit_note.issued', 'sales.debit_note.issued', 'sales.debit_note.voided', 'sales.payment.received', 'sales.payment.voided'],
     subscribes: [
       { event: 'core.company.created', handler: SalesCompanyCreated, mode: 'sync' },
       { event: 'core.module.enabled', handler: SalesModuleEnabled, mode: 'sync' },
@@ -60,6 +61,7 @@ export const salesManifest = defineModule({
       { id: 'sales.deliveries', label: 'menu.deliveries', route: '/sales/deliveries', permission: 'sales.delivery.read' },
       { id: 'sales.invoices', label: 'menu.salesInvoices', route: '/sales/invoices', permission: 'sales.invoice.read' },
       { id: 'sales.creditNotes', label: 'menu.creditNotes', route: '/sales/credit-notes', permission: 'sales.invoice.read' },
+      { id: 'sales.debitNotes', label: 'menu.debitNotes', route: '/sales/debit-notes', permission: 'sales.invoice.read' },
       { id: 'sales.collections', label: 'menu.collections', route: '/sales/collections', permission: 'sales.collection.read' },
       { id: 'sales.receivables', label: 'menu.receivables', route: '/sales/receivables', permission: 'sales.receivable.read' },
       { id: 'sales.priceLists', label: 'menu.priceLists', route: '/sales/price-lists', permission: 'sales.order.read' },

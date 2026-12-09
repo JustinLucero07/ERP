@@ -85,15 +85,15 @@ describe('Fase 5 — nómina: roles de pago, provisiones, vacaciones, liquidacio
     expect(calc.body.status).toBe('calculated');
     // Ana: 1500 + overtime 1500/240×1.5×10 = 93.75 → IESS base 1593.75; reserve fund monthly (2 years of service) 8.33 %
     expect(lines(calc.body, ids.ana)).toEqual({
-      SUELDO: 1500, HE50: 93.75, FONDO_RESERVA: 132.76, IESS_PERSONAL: 150.61, IMPUESTO_RENTA: 29.86, ANTICIPO: 100,
+      SUELDO: 1500, HE50: 93.75, FONDO_RESERVA: 132.76, IESS_PERSONAL: 150.61, IMPUESTO_RENTA: 28.66, ANTICIPO: 100,
       IESS_PATRONAL: 177.7, IECE_SECAP: 15.94, PROV_D13: 132.81, PROV_D14: 40.17, PROV_VACACIONES: 66.41,
     });
     const ana = calc.body.employeesDetail.find((e: RunEmp) => e.employeeId === ids.ana);
-    expect(ana).toMatchObject({ daysWorked: '30.00', earnings: '1726.510000', deductions: '280.470000', net: '1446.040000' });
+    expect(ana).toMatchObject({ daysWorked: '30.00', earnings: '1726.510000', deductions: '279.270000', net: '1447.240000' });
     // Luis: 2 unpaid days → 28 days; 13th and 14th paid monthly; < 1 year: no reserve fund; no income tax
     expect(lines(calc.body, ids.luis)).toEqual({ SUELDO: 449.87, D13_MENSUAL: 37.49, D14_MENSUAL: 37.49, IESS_PERSONAL: 42.51, IESS_PATRONAL: 50.16, IECE_SECAP: 4.5, PROV_VACACIONES: 18.74 });
     expect(calc.body.employeesDetail.find((e: RunEmp) => e.employeeId === ids.luis)).toMatchObject({ daysWorked: '28.00', net: '482.340000' });
-    expect(calc.body).toMatchObject({ employees: 2, totalNet: '1928.380000' });
+    expect(calc.body).toMatchObject({ employees: 2, totalNet: '1929.580000' });
   });
 
   it('whoever calculated the payroll cannot approve it; approval posts a balanced entry by concept', async () => {
@@ -108,9 +108,9 @@ describe('Fase 5 — nómina: roles de pago, provisiones, vacaciones, liquidacio
       '5.2.02.01': 2043.62, // salaries and overtime
       '5.2.02.02': 248.3, // employer contributions (IESS + IECE/SECAP)
       '5.2.02.03': 465.87, // reserve fund, monthly 13th/14th and provisions
-      '2.01.07.08': -1928.38, // net payable
+      '2.01.07.08': -1929.58, // net payable
       '2.01.07.05': -441.42, // IESS: personal + employer
-      '2.01.07.12': -29.86, // income tax withheld
+      '2.01.07.12': -28.66, // income tax withheld (2026 table, Res. NAC-DGERCGC25-00000043)
       '1.01.02.08': -100, // advance recovered
       '2.01.07.09': -132.81, '2.01.07.10': -40.17, '2.01.07.11': -85.15,
     });
@@ -130,12 +130,12 @@ describe('Fase 5 — nómina: roles de pago, provisiones, vacaciones, liquidacio
     ids.bank = bank.body.id;
     const file = await x.admin.raw('GET', `/payroll/runs/${ids.feb}/bank-file`);
     const csv = file.bytes.toString('utf8');
-    expect(csv).toContain(`"${VALID.cedula}";"Ana Calidad";"Banco Pichincha";"AHORROS";"2200112233";"1446.04"`);
+    expect(csv).toContain(`"${VALID.cedula}";"Ana Calidad";"Banco Pichincha";"AHORROS";"2200112233";"1447.24"`);
     expect(csv).not.toContain('Luis Operario'); // paid in cash
     const pay = await x.admin.post(`/payroll/runs/${ids.feb}/pay`, { date: '2026-02-28', method: 'transfer', bankAccountId: ids.bank });
     expect(pay.body.paidAt).toBeTruthy();
     const payment = (await entriesOf(ids.feb)).find((e) => e.sourceEventType === 'payroll.payment.posted')!;
-    expect(net(payment.lines)).toEqual({ '2.01.07.08': 1928.38, '1.01.01.03': -1928.38 });
+    expect(net(payment.lines)).toEqual({ '2.01.07.08': 1929.58, '1.01.01.03': -1929.58 });
     const acc = (await x.admin.get('/banking/accounts')).body.find((a: { id: string }) => a.id === ids.bank);
     expect(acc.balance).toBe('3071.62');
     expect((await x.admin.post(`/payroll/runs/${ids.feb}/void`, { reason: 'Error' })).body.error.code).toBe('RUN_PAID');

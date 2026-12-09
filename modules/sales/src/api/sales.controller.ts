@@ -39,6 +39,9 @@ const InvoiceBody = z.object({
 });
 const InvoicesQuery = z.object({ status: z.string().optional(), customerId: z.uuid().optional(), open: z.enum(['true', 'false']).transform((v) => v === 'true').optional() });
 const FromOrderBody = z.object({ orderId: z.uuid(), docDate: date });
+const DebitNoteBody = z.object({ invoiceId: z.uuid(), docDate: date, reason: z.string().trim().min(3).max(300),
+  lines: z.array(z.object({ description: z.string().trim().min(1).max(300), amount: num(6), taxIds: z.array(z.uuid()).nullable().optional() })).min(1).max(20) });
+const DebitNoteQuery = z.object({ invoiceId: z.uuid().optional() });
 const CreditNoteBody = z.object({ invoiceId: z.uuid(), docDate: date, reason: z.string().trim().min(3).max(300), returnStock: z.boolean().optional(),
   lines: z.array(z.object({ invoiceLineId: z.uuid(), qty, unitPrice: price.nullable().optional() })).min(1).max(500) });
 const allocations = z.array(z.object({ invoiceId: z.uuid(), amount: num(2) })).max(200);
@@ -87,6 +90,11 @@ export class SalesController {
   @RequirePermission('sales.invoice.post') @Post('invoices/:id/issue') @HttpCode(200) issue(@Param('id', ParseUUIDPipe) id: string) { return this.invoices.issue(id); }
   @RequirePermission('sales.invoice.post') @Post('invoices/:id/void') @HttpCode(200) @Input({ body: VoidBody }) voidInvoice(@Param('id', ParseUUIDPipe) id: string, @ValidBody() b: z.infer<typeof VoidBody>) { return this.invoices.voidInvoice(id, b.reason); }
 
+  @RequirePermission('sales.invoice.read') @Get('debit-notes') @Input({ query: DebitNoteQuery }) debitNotes(@ValidQuery() q: z.infer<typeof DebitNoteQuery>) { return this.invoices.listDebitNotes(q); }
+  @RequirePermission('sales.invoice.read') @Get('debit-notes/:id') debitNote(@Param('id', ParseUUIDPipe) id: string) { return this.invoices.getDebitNote(id); }
+  @RequirePermission('sales.invoice.post') @Post('debit-notes') @Input({ body: DebitNoteBody }) issueDebitNote(@ValidBody() b: z.infer<typeof DebitNoteBody>) { return this.invoices.issueDebitNote(b); }
+  @RequirePermission('sales.invoice.post') @Post('debit-notes/:id/void') @HttpCode(200) @Input({ body: VoidBody })
+  voidDebitNote(@Param('id', ParseUUIDPipe) id: string, @ValidBody() b: z.infer<typeof VoidBody>) { return this.invoices.voidDebitNote(id, b.reason); }
   @RequirePermission('sales.invoice.read') @Get('credit-notes') creditNotes() { return this.invoices.listCreditNotes(); }
   @RequirePermission('sales.invoice.read') @Get('credit-notes/:id') creditNote(@Param('id', ParseUUIDPipe) id: string) { return this.invoices.getCreditNote(id); }
   @RequirePermission('sales.invoice.post') @Post('credit-notes') @Input({ body: CreditNoteBody }) issueCreditNote(@ValidBody() b: z.infer<typeof CreditNoteBody>) { return this.invoices.issueCreditNote(b); }

@@ -6,7 +6,7 @@ import { readP12, signXades, type Certificate } from './signer.js';
 import { selfSignedP12 } from './testing/self-signed.js';
 
 const issuer: Issuer = { ruc: '1792718309001', legalName: 'EMPRESA DE PRUEBA S.A.', tradeName: 'PRUEBA', headOfficeAddress: 'Av. Amazonas N24-03 & Colón, Quito', environment: '1',
-  obligadoContabilidad: true, contribuyenteEspecial: null, rimpe: 'none', agenteRetencion: null };
+  obligadoContabilidad: true, contribuyenteEspecial: null, rimpe: 'none', agenteRetencion: null, granContribuyente: null, softwareProviderRuc: null };
 const iva = { code: 'IVA15', kind: 'vat', rate: '15', locData: { sri: { codigo: '2', codigoPorcentaje: '4' } } };
 
 const sampleXml = () => buildInvoiceXml(issuer, {

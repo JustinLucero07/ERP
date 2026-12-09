@@ -3,7 +3,8 @@ import { clean, el, leaf } from './xml.js';
 
 /**
  * Builders of the SRI electronic documents (ficha técnica de comprobantes electrónicos, esquema offline):
- * factura v1.1.0, nota de crédito v1.1.0 and comprobante de retención v2.0.0.
+ * factura 1.1.0, nota de crédito 1.1.0, nota de débito 1.0.0, comprobante de retención 2.0.0, guía de remisión 1.1.0 and
+ * liquidación de compra 1.1.0 — validated against the official XSD in the tests (localization/ec/xsd).
  * Input are the fiscal snapshots published by sales / purchasing; output is the unsigned XML in canonical form.
  */
 
@@ -17,6 +18,10 @@ export interface Issuer {
   contribuyenteEspecial: string | null;
   rimpe: 'none' | 'emprendedor' | 'negocio_popular';
   agenteRetencion: string | null;
+  /** Resolution that designated the company "Gran Contribuyente" (ficha técnica, anexo 24). */
+  granContribuyente: string | null;
+  /** RUC of the provider of the invoicing system when it is a third party (ficha 2.34, anexo 26; Res. NAC-DGERCGC26-00000027). */
+  softwareProviderRuc: string | null;
 }
 
 export interface SnapshotTax { code: string; kind: string; rate: string; base: string; amount: string; locData: Record<string, unknown> }
@@ -63,8 +68,16 @@ const lineTaxes = (taxes: SnapshotTax[]) => el('impuestos', null, ...taxes.map((
   return el('impuesto', null, leaf('codigo', c.codigo), leaf('codigoPorcentaje', c.codigoPorcentaje), leaf('tarifa', m2(t.rate)), leaf('baseImponible', m2(t.base)), leaf('valor', m2(t.amount)));
 }));
 
-const additionalInfo = (info: Record<string, string>) => {
-  const entries = Object.entries(info).filter(([, v]) => v).slice(0, 15);
+/**
+ * <infoAdicional>: the document's own fields plus the mandatory legends of the issuer. The legends go first so the
+ * 15-field limit of the XSD never drops them.
+ */
+const additionalInfo = (info: Record<string, string>, issuer?: Issuer, opts: { granContribuyente?: boolean } = {}) => {
+  const legends: Array<[string, string]> = [];
+  if (issuer?.granContribuyente && opts.granContribuyente) legends.push(['Gran Contribuyente', issuer.granContribuyente]);
+  if (issuer?.softwareProviderRuc) legends.push(['RUC Proveedor', issuer.softwareProviderRuc]);
+  const own = Object.entries(info).filter(([k, v]) => v && !legends.some(([l]) => l === k));
+  const entries = [...legends, ...own].slice(0, 15);
   return entries.length ? el('infoAdicional', null, ...entries.map(([k, v]) => `<campoAdicional nombre="${k.replace(/[&<"]/g, '')}">${clean(v, 300).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')}</campoAdicional>`)) : '';
 };
 
@@ -72,7 +85,7 @@ export interface SalesDocInput {
   number: string; date: string; total: string; subtotal: string; discount: string; currency: string;
   branch: { address: string | null };
   customer: Party;
-  lines: Array<{ code: string; description: string; qty: string; unitPrice: string; discount: string; subtotal: string; taxes: SnapshotTax[] }>;
+  lines: Array<{ code: string; auxCode?: string | null; description: string; qty: string; unitPrice: string; discount: string; subtotal: string; taxes: SnapshotTax[] }>;
   taxes: SnapshotTax[];
   payments: Array<{ method: string; amount: string; termDays: number }>;
   modifies: { number: string; date: string } | null;
@@ -95,9 +108,9 @@ export function buildInvoiceXml(issuer: Issuer, doc: SalesDocInput, accessKey: s
         p.termDays > 0 ? leaf('plazo', p.termDays) : '', p.termDays > 0 ? leaf('unidadTiempo', 'dias') : ''))),
     ),
     el('detalles', null, ...doc.lines.map((l) => el('detalle', null,
-      leaf('codigoPrincipal', clean(l.code, 25)), leaf('descripcion', clean(l.description)), leaf('cantidad', q6(l.qty)), leaf('precioUnitario', q6(l.unitPrice)),
+      leaf('codigoPrincipal', clean(l.code, 25)), leaf('codigoAuxiliar', clean(l.auxCode, 25)), leaf('descripcion', clean(l.description)), leaf('cantidad', q6(l.qty)), leaf('precioUnitario', q6(l.unitPrice)),
       leaf('descuento', m2(l.discount)), leaf('precioTotalSinImpuesto', m2(l.subtotal)), lineTaxes(l.taxes)))),
-    additionalInfo(doc.additionalInfo),
+    additionalInfo(doc.additionalInfo, issuer, { granContribuyente: true }),
   );
 }
 
@@ -114,9 +127,34 @@ export function buildCreditNoteXml(issuer: Issuer, doc: SalesDocInput, accessKey
       leaf('moneda', 'DOLAR'), totalTaxes(doc.taxes, false), leaf('motivo', clean(doc.reason, 300)),
     ),
     el('detalles', null, ...doc.lines.map((l) => el('detalle', null,
-      leaf('codigoInterno', clean(l.code, 25)), leaf('descripcion', clean(l.description)), leaf('cantidad', q6(l.qty)), leaf('precioUnitario', q6(l.unitPrice)),
+      leaf('codigoInterno', clean(l.code, 25)), leaf('codigoAdicional', clean(l.auxCode, 25)), leaf('descripcion', clean(l.description)), leaf('cantidad', q6(l.qty)), leaf('precioUnitario', q6(l.unitPrice)),
       leaf('descuento', m2(l.discount)), leaf('precioTotalSinImpuesto', m2(l.subtotal)), lineTaxes(l.taxes)))),
-    additionalInfo(doc.additionalInfo),
+    additionalInfo(doc.additionalInfo, issuer, { granContribuyente: true }),
+  );
+}
+
+/** Nota de débito 1.0.0: charges on an issued invoice; each line is a "motivo" (reason and value). */
+export function buildDebitNoteXml(issuer: Issuer, doc: SalesDocInput, accessKey: string, number: { establishment: string; emissionPoint: string; sequential: string }): string {
+  if (!doc.modifies) throw new Error('La nota de débito debe indicar el documento que modifica');
+  if (doc.currency !== 'USD') throw new Error('El SRI solo acepta comprobantes en dólares (USD)');
+  return el('notaDebito', { id: 'comprobante', version: '1.0.0' },
+    infoTributaria(issuer, '05', accessKey, number),
+    el('infoNotaDebito', null,
+      leaf('fechaEmision', date(doc.date)), leaf('dirEstablecimiento', clean(doc.branch.address ?? issuer.headOfficeAddress)),
+      leaf('tipoIdentificacionComprador', idType(doc.customer)), leaf('razonSocialComprador', clean(doc.customer.legalName)),
+      leaf('identificacionComprador', doc.customer.idNumber), leaf('contribuyenteEspecial', issuer.contribuyenteEspecial),
+      leaf('obligadoContabilidad', issuer.obligadoContabilidad ? 'SI' : 'NO'), leaf('codDocModificado', '01'), leaf('numDocModificado', doc.modifies.number),
+      leaf('fechaEmisionDocSustento', date(doc.modifies.date)), leaf('totalSinImpuestos', m2(doc.subtotal)),
+      el('impuestos', null, ...doc.taxes.map((t) => {
+        const c = sriTaxCode(t);
+        return el('impuesto', null, leaf('codigo', c.codigo), leaf('codigoPorcentaje', c.codigoPorcentaje), leaf('tarifa', m2(t.rate)), leaf('baseImponible', m2(t.base)), leaf('valor', m2(t.amount)));
+      })),
+      leaf('valorTotal', m2(doc.total)),
+      el('pagos', null, ...doc.payments.map((p) => el('pago', null, leaf('formaPago', PAYMENT[p.method] ?? '20'), leaf('total', m2(p.amount)),
+        p.termDays > 0 ? leaf('plazo', p.termDays) : '', p.termDays > 0 ? leaf('unidadTiempo', 'dias') : ''))),
+    ),
+    el('motivos', null, ...doc.lines.map((l) => el('motivo', null, leaf('razon', clean(l.description)), leaf('valor', m2(l.subtotal))))),
+    additionalInfo(doc.additionalInfo, issuer, { granContribuyente: true }),
   );
 }
 
@@ -124,8 +162,9 @@ export interface WithholdingDocInput {
   number: string; date: string; fiscalPeriod: string;
   branch: { address: string | null };
   supplier: Party;
-  supportDocument: { number: string; date: string; authorization: string | null; subtotal: string; total: string; taxes: SnapshotTax[] };
+  supportDocument: { docType?: '01' | '03'; number: string; date: string; authorization: string | null; subtotal: string; total: string; taxes: SnapshotTax[] };
   withholdings: SnapshotTax[];
+  additionalInfo?: Record<string, string>;
 }
 
 export function buildWithholdingXml(issuer: Issuer, doc: WithholdingDocInput, accessKey: string, number: { establishment: string; emissionPoint: string; sequential: string }): string {
@@ -139,7 +178,7 @@ export function buildWithholdingXml(issuer: Issuer, doc: WithholdingDocInput, ac
       leaf('razonSocialSujetoRetenido', clean(doc.supplier.legalName)), leaf('identificacionSujetoRetenido', doc.supplier.idNumber), leaf('periodoFiscal', doc.fiscalPeriod),
     ),
     el('docsSustento', null, el('docSustento', null,
-      leaf('codSustento', '01'), leaf('codDocSustento', '01'), leaf('numDocSustento', doc.supportDocument.number.replace(/-/g, '')),
+      leaf('codSustento', '01'), leaf('codDocSustento', doc.supportDocument.docType ?? '01'), leaf('numDocSustento', doc.supportDocument.number.replace(/-/g, '')),
       leaf('fechaEmisionDocSustento', date(doc.supportDocument.date)), leaf('numAutDocSustento', doc.supportDocument.authorization),
       leaf('pagoLocExt', '01'), leaf('totalSinImpuestos', m2(doc.supportDocument.subtotal)), leaf('importeTotal', m2(doc.supportDocument.total)),
       el('impuestosDocSustento', null, ...doc.supportDocument.taxes.map((x) => {
@@ -155,5 +194,89 @@ export function buildWithholdingXml(issuer: Issuer, doc: WithholdingDocInput, ac
       })),
       el('pagos', null, el('pago', null, leaf('formaPago', '20'), leaf('total', m2(doc.supportDocument.total)))),
     )),
+    additionalInfo(doc.additionalInfo ?? {}, issuer),
+  );
+}
+
+export interface WaybillDocInput {
+  number: string; date: string;
+  branch: { address: string | null };
+  departureAddress: string;
+  carrier: Party & { plate: string };
+  startDate: string; endDate: string;
+  recipients: Array<{
+    idNumber: string; name: string; address: string; reason: string; route?: string | null; destinationEstablishment?: string | null;
+    support?: { number: string; date: string; authorization: string | null } | null;
+    lines: Array<{ code: string | null; auxCode?: string | null; description: string; qty: string }>;
+  }>;
+  additionalInfo?: Record<string, string>;
+}
+
+/** Guía de remisión 1.1.0: goods in transit, one or more recipients, each with the invoice that supports the move. */
+export function buildWaybillXml(issuer: Issuer, doc: WaybillDocInput, accessKey: string, number: { establishment: string; emissionPoint: string; sequential: string }): string {
+  if (!doc.recipients.length) throw new Error('La guía de remisión necesita al menos un destinatario');
+  return el('guiaRemision', { id: 'comprobante', version: '1.1.0' },
+    infoTributaria(issuer, '06', accessKey, number),
+    el('infoGuiaRemision', null,
+      leaf('dirEstablecimiento', clean(doc.branch.address ?? issuer.headOfficeAddress)), leaf('dirPartida', clean(doc.departureAddress)),
+      leaf('razonSocialTransportista', clean(doc.carrier.legalName)), leaf('tipoIdentificacionTransportista', idType(doc.carrier)), leaf('rucTransportista', doc.carrier.idNumber),
+      leaf('obligadoContabilidad', issuer.obligadoContabilidad ? 'SI' : 'NO'), leaf('contribuyenteEspecial', issuer.contribuyenteEspecial),
+      leaf('fechaIniTransporte', date(doc.startDate)), leaf('fechaFinTransporte', date(doc.endDate)), leaf('placa', clean(doc.carrier.plate, 20).toUpperCase()),
+    ),
+    el('destinatarios', null, ...doc.recipients.map((r) => {
+      if (!r.lines.length) throw new Error(`El destinatario ${r.name} no tiene mercadería`);
+      return el('destinatario', null,
+        leaf('identificacionDestinatario', r.idNumber), leaf('razonSocialDestinatario', clean(r.name)), leaf('dirDestinatario', clean(r.address)),
+        leaf('motivoTraslado', clean(r.reason)), leaf('codEstabDestino', r.destinationEstablishment), leaf('ruta', clean(r.route)),
+        r.support ? leaf('codDocSustento', '01') : '', r.support ? leaf('numDocSustento', r.support.number) : '',
+        r.support ? leaf('numAutDocSustento', r.support.authorization) : '', r.support ? leaf('fechaEmisionDocSustento', date(r.support.date)) : '',
+        el('detalles', null, ...r.lines.map((l) => el('detalle', null,
+          leaf('codigoInterno', clean(l.code, 25)), leaf('codigoAdicional', clean(l.auxCode, 25)), leaf('descripcion', clean(l.description)), leaf('cantidad', q6(l.qty))))),
+      );
+    })),
+    additionalInfo(doc.additionalInfo ?? {}, issuer),
+  );
+}
+
+export interface PurchaseSettlementDocInput {
+  number: string; date: string; currency: string;
+  branch: { address: string | null };
+  supplier: Party;
+  subtotal: string; discount: string; total: string;
+  lines: Array<{ code: string | null; auxCode?: string | null; description: string; uom?: string | null; qty: string; unitPrice: string; discount: string; subtotal: string; taxes: SnapshotTax[] }>;
+  taxes: SnapshotTax[];
+  payments: Array<{ method: string; amount: string; termDays: number }>;
+  additionalInfo?: Record<string, string>;
+}
+
+/**
+ * Liquidación de compra de bienes y prestación de servicios 1.1.0: the buyer issues it when the seller cannot
+ * (natural person without RUC or foreigner without residence) — the supplier is identified by cédula or passport.
+ */
+export function buildPurchaseSettlementXml(issuer: Issuer, doc: PurchaseSettlementDocInput, accessKey: string, number: { establishment: string; emissionPoint: string; sequential: string }): string {
+  if (doc.currency !== 'USD') throw new Error('El SRI solo acepta comprobantes en dólares (USD)');
+  const supplierType = idType(doc.supplier);
+  if (supplierType === '04') throw new Error('La liquidación de compra se emite a personas sin RUC (cédula o pasaporte); un proveedor con RUC debe emitir su factura');
+  return el('liquidacionCompra', { id: 'comprobante', version: '1.1.0' },
+    infoTributaria(issuer, '03', accessKey, number),
+    el('infoLiquidacionCompra', null,
+      leaf('fechaEmision', date(doc.date)), leaf('dirEstablecimiento', clean(doc.branch.address ?? issuer.headOfficeAddress)),
+      leaf('contribuyenteEspecial', issuer.contribuyenteEspecial), leaf('obligadoContabilidad', issuer.obligadoContabilidad ? 'SI' : 'NO'),
+      leaf('tipoIdentificacionProveedor', supplierType), leaf('razonSocialProveedor', clean(doc.supplier.legalName)),
+      leaf('identificacionProveedor', doc.supplier.idNumber), leaf('direccionProveedor', clean(doc.supplier.address)),
+      leaf('totalSinImpuestos', m2(doc.subtotal)), leaf('totalDescuento', m2(doc.discount)),
+      el('totalConImpuestos', null, ...doc.taxes.map((t) => {
+        const c = sriTaxCode(t);
+        return el('totalImpuesto', null, leaf('codigo', c.codigo), leaf('codigoPorcentaje', c.codigoPorcentaje), leaf('baseImponible', m2(t.base)),
+          leaf('tarifa', m2(t.rate)), leaf('valor', m2(t.amount)));
+      })),
+      leaf('importeTotal', m2(doc.total)), leaf('moneda', 'DOLAR'),
+      el('pagos', null, ...doc.payments.map((p) => el('pago', null, leaf('formaPago', PAYMENT[p.method] ?? '20'), leaf('total', m2(p.amount)),
+        p.termDays > 0 ? leaf('plazo', p.termDays) : '', p.termDays > 0 ? leaf('unidadTiempo', 'dias') : ''))),
+    ),
+    el('detalles', null, ...doc.lines.map((l) => el('detalle', null,
+      leaf('codigoPrincipal', clean(l.code, 25)), leaf('codigoAuxiliar', clean(l.auxCode, 25)), leaf('descripcion', clean(l.description)), leaf('unidadMedida', clean(l.uom, 50)),
+      leaf('cantidad', q6(l.qty)), leaf('precioUnitario', q6(l.unitPrice)), leaf('descuento', m2(l.discount)), leaf('precioTotalSinImpuesto', m2(l.subtotal)), lineTaxes(l.taxes)))),
+    additionalInfo(doc.additionalInfo ?? {}, issuer),
   );
 }

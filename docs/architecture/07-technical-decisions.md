@@ -114,3 +114,28 @@ Estado: **Propuesto** hasta aprobación. Las marcadas con ⚠️ afectan la esca
 | POS | La venta (factura + cobros) es una sola transacción: si el pago no cubre el total, no se emite nada | Sin facturas huérfanas; la numeración sin huecos se conserva. |
 | Comisiones | Atribución: POS o ruta explícitos, luego cliente asignado a una ruta, luego usuario emisor; quien calcula no aprueba | Configurable sin tocar ventas; separación de funciones como en nómina. |
 | Roles por módulo | Cada vertical usa códigos de rol propios (`pos_cashier`, no `cashier`) | Ventas ya define `cashier`; un código compartido hacía que el vertical omitiera sus permisos. |
+
+## Ajustes durante la Fase 7
+
+| Tema | Decisión | Motivo |
+|---|---|---|
+| Extensiones declarativas | El manifest suma `datasets`, `widgets`, `importers`, `businessProfiles` y `scheduled`; el núcleo y `reporting` solo los recorren | Un vertical nuevo trae sus reportes, indicadores, importaciones y tipo de negocio sin tocar el núcleo. |
+| Constructor de reportes | Cada fuente es un SELECT escrito por su módulo; el usuario elige claves de una lista blanca (identificadores entre comillas) y los valores van como parámetros; se ejecuta con la seguridad por filas y el permiso de la fuente | Flexible para el usuario sin abrir inyección SQL ni saltarse permisos. Límite de 5.000 filas en pantalla y 50.000 al exportar; para volúmenes mayores, vistas materializadas por módulo. |
+| Importación | Cada fila (o grupo) se importa con los servicios del módulo dentro de un `SAVEPOINT`; la vista previa descarta todo y la importación es todo o nada. `DbService.savepoint()` también deshace eventos en cola, tareas post-commit y caché | La validación es exactamente la de las pantallas (RUC, reglas, numeración, asientos), no una copia que se desactualiza. Máximo 5.000 filas por archivo en la petición; archivos más grandes se procesarían en el worker. |
+| Programación de reportes | Tarea periódica del worker; cada envío se "reclama" moviendo su próxima ejecución antes de enviarlo y corre como el usuario que lo programó | Varios workers no envían dos veces, y un reporte nunca muestra lo que su dueño no podría ver. |
+| Dashboard | Cada widget se calcula en su propio savepoint | Un indicador que falla no rompe los demás. |
+| Asistente | La creación de empresa acepta una lista explícita de módulos (más dependencias) en lugar del plan | Un tipo de negocio arma su combinación sin activar y desactivar módulos. Los datos de ejemplo no impiden crear la empresa si fallan. |
+| Puerto de inventario | `productsByCode()` y `ensureProduct()` | Los verticales importan fórmulas y cargan datos de ejemplo sin depender del interior de inventario. |
+| Gráficos | Un solo tono validado (`--color-chart`, de la familia de la marca) con tabla accesible equivalente | El primario de la marca no alcanza la saturación mínima para marcas de datos. |
+
+## Ajustes durante la Fase 8
+
+| Tema | Decisión | Motivo |
+|---|---|---|
+| Imágenes | Dos imágenes: `erp-server` (API, worker y CLI de migración/administración en una sola, con instalación de producción filtrada a `@erp/worker...`) y `erp-web` (salida *standalone* de Next) | Una sola compilación del backend para tres usos; 318 MB y 238 MB. `pnpm deploy` se descartó porque re-resuelve versiones sin el lockfile. |
+| Proxy | Caddy con HTTPS automático; `/api/*` va directo a la API y el resto a la web | Sin gestionar certificados; las subidas de adjuntos no pasan por el proxy de Next ni su límite de cuerpo. |
+| Migraciones | Servicio `migrate` de un solo uso del que dependen API y worker | Ningún proceso de la aplicación arranca contra un esquema viejo; las actualizaciones migran siempre. |
+| Almacenamiento | SeaweedFS (S3 compatible) en el compose, reemplazable por cualquier S3 cambiando variables | MinIO dejó de publicar imágenes de la edición comunitaria; SeaweedFS es Apache 2.0 y liviano. |
+| Respaldos | Contenedor `maintenance`: `pg_dump -Fc` + tar del volumen de adjuntos + SHA-256, retención por días y comando opcional de copia externa; también crea las particiones mensuales | Respaldo coherente sin dependencias del host; restauración probada contra una base temporal. |
+| Primer acceso | `create-admin` idempotente con contraseña aleatoria mostrada una sola vez | Nunca una clave por defecto en producción. |
+| Datos demo y tests | Las fechas que el sistema valida contra "hoy" (validez de cotizaciones, ventas de punto de venta, horarios libres de la agenda, edad del paciente) se calculan relativas a la fecha de ejecución | El seed y los tests deben funcionar cualquier día, no solo en la fecha en que se escribieron. |

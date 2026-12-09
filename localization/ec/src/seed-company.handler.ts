@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { CompanyCreated, FinanceService } from '@erp/core';
+import { CompanyCreated, CustomFieldsService, DbService, FinanceService } from '@erp/core';
 import type { DomainEvent, EventHandler, EventPayload } from '@erp/module-sdk';
 import { EdocumentsService } from './application/edocuments.service.js';
 
@@ -15,19 +15,29 @@ const EC_VAT_TAXES = [
 ];
 
 /**
- * Withholding taxes (retenciones). Income tax codes: tabla 3 de la ficha técnica (códigos del formulario 103);
+ * Withholding taxes (retenciones). Income tax codes and rates: tabla 3.10 del catálogo ATS (vigente desde 06/08/2026);
  * VAT withholding codes: tabla 21. Rates are data and can be edited or extended in Configuración → Impuestos.
  */
 const EC_WITHHOLDINGS: Array<{ code: string; name: string; kind: 'withholding_income' | 'withholding_vat'; rate: string; sriCode: string }> = [
   { code: 'RET-303', name: 'Renta 10% honorarios profesionales', kind: 'withholding_income', rate: '10', sriCode: '303' },
-  { code: 'RET-304', name: 'Renta 8% servicios predomina intelecto', kind: 'withholding_income', rate: '8', sriCode: '304' },
-  { code: 'RET-307', name: 'Renta 2% servicios predomina mano de obra', kind: 'withholding_income', rate: '2', sriCode: '307' },
-  { code: 'RET-310', name: 'Renta 1% transporte privado de carga', kind: 'withholding_income', rate: '1', sriCode: '310' },
-  { code: 'RET-312', name: 'Renta 1.75% transferencia de bienes muebles', kind: 'withholding_income', rate: '1.75', sriCode: '312' },
+  { code: 'RET-303A', name: 'Renta 5% servicios profesionales prestados por sociedades', kind: 'withholding_income', rate: '5', sriCode: '303A' },
+  { code: 'RET-304', name: 'Renta 10% servicios predomina el intelecto', kind: 'withholding_income', rate: '10', sriCode: '304' },
+  { code: 'RET-307', name: 'Renta 3% servicios predomina la mano de obra', kind: 'withholding_income', rate: '3', sriCode: '307' },
+  { code: 'RET-309', name: 'Renta 3% medios de comunicación y agencias de publicidad', kind: 'withholding_income', rate: '3', sriCode: '309' },
+  { code: 'RET-310', name: 'Renta 1% transporte privado de pasajeros o de carga', kind: 'withholding_income', rate: '1', sriCode: '310' },
+  { code: 'RET-311', name: 'Renta 3% pagos a través de liquidación de compra', kind: 'withholding_income', rate: '3', sriCode: '311' },
+  { code: 'RET-312', name: 'Renta 2% transferencia de bienes muebles', kind: 'withholding_income', rate: '2', sriCode: '312' },
+  { code: 'RET-312A', name: 'Renta 1% compras al productor (bioacuático, forestal)', kind: 'withholding_income', rate: '1', sriCode: '312A' },
+  { code: 'RET-319', name: 'Renta 2% arrendamiento mercantil', kind: 'withholding_income', rate: '2', sriCode: '319' },
   { code: 'RET-320', name: 'Renta 10% arrendamiento de inmuebles', kind: 'withholding_income', rate: '10', sriCode: '320' },
+  { code: 'RET-322', name: 'Renta 2% seguros y reaseguros', kind: 'withholding_income', rate: '2', sriCode: '322' },
   { code: 'RET-332', name: 'Renta 0% pagos no sujetos a retención', kind: 'withholding_income', rate: '0', sriCode: '332' },
-  { code: 'RET-343', name: 'Renta 1% otras retenciones', kind: 'withholding_income', rate: '1', sriCode: '343' },
-  { code: 'RET-3440', name: 'Renta 2.75% otras retenciones', kind: 'withholding_income', rate: '2.75', sriCode: '3440' },
+  { code: 'RET-332G', name: 'Renta 0% pagos con tarjeta de crédito', kind: 'withholding_income', rate: '0', sriCode: '332G' },
+  { code: 'RET-343', name: 'Renta 1% otras retenciones (incluye RIMPE emprendedores)', kind: 'withholding_income', rate: '1', sriCode: '343' },
+  { code: 'RET-343A', name: 'Renta 2% energía eléctrica', kind: 'withholding_income', rate: '2', sriCode: '343A' },
+  { code: 'RET-343B', name: 'Renta 2% actividades de construcción', kind: 'withholding_income', rate: '2', sriCode: '343B' },
+  { code: 'RET-3440', name: 'Renta 3% otras retenciones', kind: 'withholding_income', rate: '3', sriCode: '3440' },
+  { code: 'RET-3482', name: 'Renta 5% comisiones a sociedades', kind: 'withholding_income', rate: '5', sriCode: '3482' },
   { code: 'RIVA-10', name: 'Retención IVA 10%', kind: 'withholding_vat', rate: '10', sriCode: '9' },
   { code: 'RIVA-20', name: 'Retención IVA 20%', kind: 'withholding_vat', rate: '20', sriCode: '10' },
   { code: 'RIVA-30', name: 'Retención IVA 30%', kind: 'withholding_vat', rate: '30', sriCode: '1' },
@@ -42,7 +52,7 @@ const EC_WITHHOLDINGS: Array<{ code: string; name: string; kind: 'withholding_in
  */
 @Injectable()
 export class SeedEcuadorCompanyHandler implements EventHandler<Payload> {
-  constructor(private readonly finance: FinanceService, private readonly edocs: EdocumentsService) {}
+  constructor(private readonly finance: FinanceService, private readonly edocs: EdocumentsService, private readonly customFields: CustomFieldsService, private readonly db: DbService) {}
 
   async handle(event: DomainEvent<Payload>): Promise<void> {
     if (event.payload.localizationCode !== 'ec') return;
@@ -59,6 +69,10 @@ export class SeedEcuadorCompanyHandler implements EventHandler<Payload> {
         locData: { sri: { codigo: w.kind === 'withholding_vat' ? '2' : '1', codigoRetencion: w.sriCode } },
       });
     }
+    // <codigoAuxiliar> required for construction materials and commercial transport (ficha 2.34, anexos 23 y 25)
+    // (in a savepoint: without inventory the entity does not exist and the company is still created)
+    await this.db.savepoint(() => this.customFields.create({ entity: 'inventory.product', key: 'sri_aux_code', label: { es: 'Código auxiliar SRI', en: 'SRI auxiliary code' },
+      type: 'text', validation: { maxLength: 25 }, groupName: 'SRI', sortOrder: 90 })).catch(() => undefined);
     await this.edocs.ensureRideTemplate({ sameTransaction: true });
   }
 }

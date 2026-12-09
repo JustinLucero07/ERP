@@ -3,7 +3,7 @@
 ERP multiempresa, modular y adaptable por configuración. Núcleo genérico + módulos funcionales + verticales por industria
 + localización por país (primera: Ecuador).
 
-**Estado:** Fases 0–5 entregadas (núcleo, motor de metadata, inventario, compras, ventas, facturación electrónica SRI, contabilidad, bancos y nómina). Fase 5 pendiente de revisión. Siguiente: Fase 6 (verticales: manufactura y servicios en campo).
+**Estado:** Fases 0–8 entregadas: núcleo y motor de metadata; inventario, compras, ventas, facturación electrónica SRI, contabilidad, bancos y nómina; verticales (manufactura, servicios en campo, óptica/clínicas, inmobiliaria, comercio y distribución); dashboard, reportes, importación y asistente; despliegue con Docker, respaldos y manuales. Fase 8 pendiente de revisión.
 
 ## Puesta en marcha (desarrollo)
 
@@ -152,6 +152,40 @@ sus entidades, eventos, permisos, menús y reglas contables, y usan inventario, 
 - **Comisiones**: planes con base facturado o cobrado y tasas por categoría o producto; liquidación por período (atribuye cada factura
   al vendedor del POS, de la ruta o del cliente), **aprobada por otro usuario** y contabilizada (gasto contra comisiones por pagar).
 
+### Dashboard, reportes, importación y asistente (Fase 7)
+
+- **Inicio** muestra los indicadores de los módulos activos que el usuario puede ver (ventas del mes, ventas de 12 meses, mejores
+  clientes, cartera, pagos próximos, caja y bancos, inventario, resultado del mes, nómina y los de cada vertical). Cada módulo
+  declara los suyos en su manifest.
+- **Reportes → Constructor**: elija una fuente (ventas, cartera, compras, existencias, kardex, diario contable, roles de pago y las de
+  los verticales), columnas, filtros (también "este mes", "mes pasado"…), agrupaciones con totales y orden; gráfico de barras,
+  exportación a Excel y PDF, guardado privado o compartido. Demo Química trae 4 reportes compartidos.
+- **Reportes → Envíos programados**: diario, semanal o mensual por correo en Excel o PDF, con historial y "Enviar ahora". El worker
+  los envía con los permisos de quien los programó. Sin `SMTP_URL` el correo solo se registra; con `pnpm dev` va a Mailpit
+  (http://localhost:58025).
+- **Configuración → Importar datos**: plantillas de Excel para clientes, proveedores, productos, saldos iniciales de inventario y
+  contables, y fórmulas. La vista previa valida cada fila con las mismas reglas de las pantallas; importar es todo o nada, con
+  errores por fila descargables.
+- **Configuración → Nueva empresa (asistente)**: datos de la empresa, tipo de negocio (servicios, comercio, distribución, fábrica,
+  servicios en campo, óptica, clínica, inmobiliaria), módulos sugeridos y datos de ejemplo; el plan de cuentas lo carga la
+  localización.
+
+## Producción
+
+En un VPS limpio (Ubuntu/Debian, 4 GB de RAM, puertos 80/443 abiertos y un registro DNS apuntando a él):
+
+```bash
+git clone <URL-del-repositorio> erp && cd erp
+sudo ./install.sh --domain erp.miempresa.com --email admin@miempresa.com
+```
+
+Instala Docker si falta, genera `.env` con secretos aleatorios, construye las imágenes, aplica migraciones, levanta todo detrás
+de Caddy con HTTPS automático y crea el administrador general (la contraseña se muestra una vez). Respaldos diarios en
+`backups/` (`infra/backup/restore.sh` para restaurar) y actualizaciones con `sudo ./update.sh`.
+
+- [Manual de instalación y operación](docs/manual/instalacion.md)
+- [Manual de usuario por módulo](docs/manual/usuario/README.md)
+
 ## Tests
 
 ```bash
@@ -177,3 +211,5 @@ pnpm typecheck
 11. [Plan de la Fase 4](docs/architecture/11-phase-4-plan.md) — contabilidad, matriz contable y bancos
 12. [Plan de la Fase 5](docs/architecture/12-phase-5-plan.md) — nómina y talento humano
 13. [Plan de la Fase 6](docs/architecture/13-phase-6-plan.md) — verticales: manufactura, servicios en campo, óptica/clínicas, inmobiliaria y distribución
+14. [Plan de la Fase 7](docs/architecture/14-phase-7-plan.md) — dashboard, reportes, importación desde Excel y asistente de configuración
+15. [Plan de la Fase 8](docs/architecture/15-phase-8-plan.md) — despliegue con Docker, respaldos y manuales

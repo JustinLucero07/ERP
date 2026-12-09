@@ -12,3 +12,7 @@ next-env.d.ts
 *.p12
 *.pfx
 infra/backup/data/
+
+# production data (install.sh)
+backups/
+secrets/

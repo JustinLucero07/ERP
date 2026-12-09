@@ -1,0 +1,17 @@
+# keep the build context small and free of secrets
+**/node_modules
+**/dist
+**/.next
+**/.turbo
+**/coverage
+**/*.log
+.git
+.env
+.env.*
+!.env.example
+backups
+secrets
+tests
+docs
+tools
+infra/docker/*.env

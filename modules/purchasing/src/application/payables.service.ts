@@ -2,15 +2,18 @@ import { Injectable, type OnModuleInit } from '@nestjs/common';
 import { and, asc, desc, eq, gt, inArray, isNull, sql, type SQL } from 'drizzle-orm';
 import { coreTables, EntityHooks, EntityRegistry, EventBus } from '@erp/core';
 import { dec, DomainError, newId, notFound } from '@erp/kernel';
-import { PURCHASING_ENTITIES, SupplierInvoicePosted, SupplierInvoiceVoided, SupplierPaymentPosted, SupplierPaymentVoided, WithholdingIssued } from '../contracts/index.js';
+import { PURCHASING_ENTITIES, PurchaseSettlementIssued, SupplierInvoicePosted, SupplierInvoiceVoided, SupplierPaymentPosted, SupplierPaymentVoided, WithholdingIssued } from '../contracts/index.js';
 import { AGING_BUCKETS, agingBucket, paymentStatus, threeWayMatch, validateAllocations } from '../domain/payables.js';
 import { allocation, invoice, invoiceLine, invoiceTax, invoiceWithholding, orderLine, payment, receiptLine } from '../infrastructure/schema.js';
 import { PurchasingCommon } from './common.service.js';
 
 export interface InvoiceInput {
+  /** purchase_settlement: liquidación de compra issued by the company to a seller without RUC (numbered on posting) */
+  docKind?: 'invoice' | 'purchase_settlement';
   supplierId: string;
   branchId: string;
-  supplierNumber: string;
+  /** the supplier's document number; ignored for a purchase settlement (the company numbers it) */
+  supplierNumber?: string | null;
   authorization?: string | null;
   docDate: string;
   dueDate?: string | null;
@@ -52,6 +55,12 @@ export class PayablesService implements OnModuleInit {
       readPermission: 'purchasing.invoice.read', writePermission: 'purchasing.invoice.write',
       fields: [{ key: 'withholdingNumber', label: 'Número', type: 'text' }, { key: 'withholdingTotal', label: 'Total retenido', type: 'money' }],
       load: async (id) => this.getInvoice(id).catch(() => null), title: (r) => `Retención ${r.withholdingNumber ?? ''}`, link: (id) => `/purchasing/invoices?id=${id}`,
+    });
+    this.entities.register({
+      entity: PURCHASING_ENTITIES.purchaseSettlement, moduleCode: 'purchasing', label: 'Liquidación de compra',
+      readPermission: 'purchasing.invoice.read', writePermission: 'purchasing.invoice.write',
+      fields: [{ key: 'supplierNumber', label: 'Número', type: 'text' }, { key: 'total', label: 'Total', type: 'money' }],
+      load: async (id) => this.getInvoice(id).catch(() => null), title: (r) => `Liquidación de compra ${r.supplierNumber}`, link: (id) => `/purchasing/invoices?id=${id}`,
     });
     this.entities.register({
       entity: PURCHASING_ENTITIES.payment, moduleCode: 'purchasing', label: 'Pago a proveedor',
@@ -113,16 +122,27 @@ export class PayablesService implements OnModuleInit {
     const supplier = await this.c.assertSupplier(input.supplierId);
     await this.c.assertScope('purchasing.invoice.write', { branchId: input.branchId });
     if (!input.lines.length) throw new DomainError('VALIDATION', 'Agregue al menos una línea', 'validation', { issues: [{ path: 'lines', message: 'Sin líneas' }] });
+    const docKind = input.docKind ?? 'invoice';
+    const docId = id ?? newId();
+    if (docKind === 'purchase_settlement' && !['national_id', 'passport', 'foreign_id'].includes(supplier.party.idType)) {
+      throw new DomainError('SETTLEMENT_SUPPLIER', 'La liquidación de compra se emite a personas sin RUC (cédula o pasaporte); un proveedor con RUC debe entregar su factura', 'business_rule',
+        { issues: [{ path: 'supplierId', message: 'Proveedor con RUC' }] });
+    }
+    if (docKind === 'invoice' && !input.supplierNumber?.trim()) {
+      throw new DomainError('VALIDATION', 'Indique el número de la factura del proveedor', 'validation', { issues: [{ path: 'supplierNumber', message: 'Requerido' }] });
+    }
     const priced = await this.c.price(input.lines);
     const currency = input.currency ?? supplier.currency ?? (await this.c.company()).baseCurrency;
     const header = {
-      supplierId: input.supplierId, branchId: input.branchId, supplierNumber: input.supplierNumber.trim(), authorization: input.authorization ?? null,
+      docKind, supplierId: input.supplierId, branchId: input.branchId,
+      // a settlement gets its number when posted; until then a unique placeholder keeps the (supplier, number) index happy
+      supplierNumber: docKind === 'purchase_settlement' ? `LC-BORRADOR-${docId.slice(-12)}` : input.supplierNumber!.trim(),
+      authorization: docKind === 'purchase_settlement' ? null : input.authorization ?? null,
       docDate: input.docDate, dueDate: input.dueDate ?? this.c.addDays(input.docDate, supplier.paymentTermsDays), currency,
       exchangeRate: await this.c.exchangeRate(currency, input.docDate), orderId: input.orderId ?? null, notes: input.notes ?? null,
       subtotal: priced.totals.subtotal, discount: priced.totals.discount, taxTotal: priced.totals.taxTotal, total: priced.totals.total,
       paidAmount: '0', balance: priced.totals.total, paymentStatus: 'open' as const,
     };
-    const docId = id ?? newId();
     if (id) {
       const cur = await this.getInvoice(id);
       if (cur.status !== 'draft') throw new DomainError('NOT_DRAFT', 'Solo se editan facturas en borrador', 'business_rule');
@@ -182,6 +202,12 @@ export class PayablesService implements OnModuleInit {
       await this.db.q.update(orderLine).set({ qtyInvoiced: sql`${orderLine.qtyInvoiced} + ${l.qty}` }).where(eq(orderLine.id, l.orderLineId!));
     }
     const number = await this.c.nextNumber(PURCHASING_ENTITIES.invoice);
+    if (inv.docKind === 'purchase_settlement') {
+      await this.c.ensureFiscalSeries(PURCHASING_ENTITIES.purchaseSettlement, 'PUR-LC', 'Liquidación de compra');
+      const settlementNumber = await this.c.nextNumber(PURCHASING_ENTITIES.purchaseSettlement, inv.branchId, inv.docDate);
+      await this.db.q.update(invoice).set({ supplierNumber: settlementNumber }).where(eq(invoice.id, id));
+      inv.supplierNumber = settlementNumber;
+    }
     const withholdingNumber = inv.withholdings.length ? await this.c.nextNumber(PURCHASING_ENTITIES.withholding, inv.branchId, inv.docDate) : null;
     await this.db.q.update(invoice).set({ status: 'posted', number, withholdingNumber, postedAt: new Date().toISOString(), postedBy: this.db.ctx.userId }).where(eq(invoice.id, id));
     await this.events.publish(SupplierInvoicePosted, {
@@ -198,6 +224,9 @@ export class PayablesService implements OnModuleInit {
         withholdings: inv.withholdings.map((w) => ({ taxId: w.taxId, code: w.code, kind: w.kind, base: dec(w.base).toString(), amount: dec(w.amount).toString() })),
       },
     });
+    if (inv.docKind === 'purchase_settlement') {
+      await this.events.publish(PurchaseSettlementIssued, { aggregateId: id, payload: { invoiceId: id, snapshot: await this.settlementSnapshot(inv) } });
+    }
     if (withholdingNumber) {
       const snapshot = await this.withholdingSnapshot(inv, withholdingNumber);
       await this.events.publish(WithholdingIssued, { aggregateId: id, payload: { invoiceId: id, snapshot } });
@@ -218,11 +247,41 @@ export class PayablesService implements OnModuleInit {
       branch: { code: b!.code, name: b!.name, address: (b!.address as { line1?: string }).line1 ?? null },
       supplier: { partyId: supplier.id, idType: supplier.idType, idNumber: supplier.idNumber, legalName: supplier.legalName, email: supplier.email, address: addr?.line1 ?? null, kind: supplier.kind },
       supportDocument: {
-        number: inv.supplierNumber, date: inv.docDate, authorization: inv.authorization, subtotal: m(inv.subtotal), total: m(inv.total),
+        docType: inv.docKind === 'purchase_settlement' ? '03' as const : '01' as const, number: inv.supplierNumber, date: inv.docDate, authorization: inv.authorization, subtotal: m(inv.subtotal), total: m(inv.total),
         taxes: inv.taxes.map((t) => ({ taxId: t.taxId, code: t.code, kind: loc(t.taxId).kind, rate: dec(t.rate).toString(), base: m(t.base), amount: m(t.amount), locData: loc(t.taxId).locData })),
       },
       withholdings: inv.withholdings.map((w) => ({ taxId: w.taxId, code: w.code, kind: w.kind, rate: dec(w.rate).toString(), base: m(w.base), amount: m(w.amount), locData: loc(w.taxId).locData })),
       total: m(inv.withholdingTotal),
+    };
+  }
+
+  private async settlementSnapshot(inv: Awaited<ReturnType<PayablesService['getInvoice']>>) {
+    const [b] = await this.db.q.select().from(coreTables.branch).where(eq(coreTables.branch.id, inv.branchId));
+    const supplier = (await this.c.assertSupplier(inv.supplierId)).party;
+    const addr = supplier.addresses.find((a) => a.isDefault) ?? supplier.addresses[0];
+    const taxDefs = inv.taxes.length ? await this.db.q.select().from(coreTables.tax).where(inArray(coreTables.tax.id, inv.taxes.map((t) => t.taxId))) : [];
+    const loc = (taxId: string) => taxDefs.find((t) => t.id === taxId)!;
+    const products = await (await this.c.inventory()).getProducts(inv.lines.filter((l) => l.productId).map((l) => l.productId!));
+    const m = (v: string) => dec(v).toFixed(2);
+    const tax = (t: { taxId: string; code: string; rate: string; base: string; amount: string }) =>
+      ({ taxId: t.taxId, code: t.code, kind: loc(t.taxId).kind, rate: dec(t.rate).toString(), base: m(t.base), amount: m(t.amount), locData: loc(t.taxId).locData });
+    return {
+      invoiceId: inv.id, number: inv.supplierNumber, date: inv.docDate, currency: inv.currency,
+      branch: { code: b!.code, name: b!.name, address: (b!.address as { line1?: string }).line1 ?? null },
+      supplier: { partyId: supplier.id, idType: supplier.idType, idNumber: supplier.idNumber, legalName: supplier.legalName, email: supplier.email, address: addr?.line1 ?? null, kind: supplier.kind },
+      subtotal: m(inv.subtotal), discount: m(inv.discount), taxTotal: m(inv.taxTotal), total: m(inv.total),
+      lines: inv.lines.map((l) => {
+        const p = products.find((x) => x.id === l.productId);
+        const t = l.taxId ? taxDefs.find((x) => x.id === l.taxId) : null;
+        return {
+          productId: l.productId, code: p?.code ?? null, description: l.description, uom: p?.baseUomCode ?? null, qty: dec(l.qty).toString(), unitPrice: dec(l.unitPrice).toString(),
+          discount: m(dec(l.qty).times(l.unitPrice).minus(l.subtotal).toString()), subtotal: m(l.subtotal),
+          taxes: t ? [{ taxId: t.id, code: t.code, kind: t.kind, rate: dec(t.rate).toString(), base: m(l.subtotal), amount: m(l.taxAmount), locData: t.locData }] : [],
+        };
+      }),
+      taxes: inv.taxes.map(tax),
+      payments: [{ method: 'cash', amount: m(inv.total), termDays: Math.max(0, Math.round((Date.parse(inv.dueDate) - Date.parse(inv.docDate)) / 86_400_000)) }],
+      additionalInfo: Object.fromEntries(Object.entries({ Email: supplier.email ?? '', Dirección: addr?.line1 ?? '' }).filter(([, v]) => v)),
     };
   }
 

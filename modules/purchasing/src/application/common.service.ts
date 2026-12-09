@@ -78,6 +78,16 @@ export class PurchasingCommon {
     return { lines: results, totals: summarizeLines(results, decimals) };
   }
 
+  /** Fiscal series per branch (establishment, emission point 001) for documents added after the company was created. Idempotent. */
+  async ensureFiscalSeries(entity: string, code: string, name: string) {
+    if (await this.numbering.typeForEntity(entity)) return;
+    const t = await this.numbering.createType({ entity, code, name });
+    const branches = await this.db.q.select().from(coreTables.branch).where(eq(coreTables.branch.companyId, this.db.companyId));
+    for (const b of branches.filter((x) => !x.deletedAt)) {
+      await this.numbering.createSeries(t.id, { code: `${b.code}-001`, branchId: b.id, emissionPoint: '001', pattern: '{branch}-{point}-{seq:9}', isDefault: true, gapless: true });
+    }
+  }
+
   async nextNumber(entity: string, branchId?: string, date?: string) {
     const type = await this.numbering.typeForEntity(entity);
     if (!type) throw new DomainError('NO_SERIES', 'Configure la numeración de este documento en Personalización › Documentos', 'business_rule');

@@ -39,6 +39,8 @@ export const ConfigSchema = z.object({
   SECRETS_KEY: z.string().refine((v) => Buffer.from(v, 'base64').length === 32, 'SECRETS_KEY must be 32 bytes in base64').optional(),
   /** Override of the SRI web service base URL (tests use a local simulator). */
   SRI_BASE_URL: z.string().optional(),
+  /** RUC of whoever provides this installation as an invoicing service (SRI ficha 2.34, anexo 26); companies may override it. */
+  SRI_SOFTWARE_PROVIDER_RUC: z.preprocess((v) => (v === '' ? undefined : v), z.string().regex(/^\d{10}001$/, 'RUC de 13 dígitos').optional()),
 });
 
 export type AppConfig = z.infer<typeof ConfigSchema>;

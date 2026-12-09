@@ -3,7 +3,7 @@ import { defineEvent, definePort } from '@erp/module-sdk';
 
 /** Public API of the sales module. */
 export const SALES_ENTITIES = {
-  quotation: 'sales.quotation', order: 'sales.order', delivery: 'sales.delivery', invoice: 'sales.invoice', creditNote: 'sales.credit_note', collection: 'sales.collection',
+  quotation: 'sales.quotation', order: 'sales.order', delivery: 'sales.delivery', invoice: 'sales.invoice', creditNote: 'sales.credit_note', debitNote: 'sales.debit_note', collection: 'sales.collection',
 } as const;
 
 const tax = z.object({ taxId: z.uuid(), code: z.string(), kind: z.string(), rate: z.string(), base: z.string(), amount: z.string(), locData: z.record(z.string(), z.unknown()) });
@@ -14,7 +14,7 @@ const tax = z.object({ taxId: z.uuid(), code: z.string(), kind: z.string(), rate
  */
 export const FiscalDocumentSnapshot = z.object({
   documentId: z.uuid(),
-  kind: z.enum(['invoice', 'credit_note']),
+  kind: z.enum(['invoice', 'credit_note', 'debit_note']),
   number: z.string(),
   date: z.string(),
   dueDate: z.string().nullable(),
@@ -54,6 +54,14 @@ export const SalesInvoiceVoided = defineEvent({
 export const CreditNoteIssued = defineEvent({
   type: 'sales.credit_note.issued', aggregateType: SALES_ENTITIES.creditNote,
   schema: z.object({ creditNoteId: z.uuid(), invoiceId: z.uuid(), customerId: z.uuid(), returnedCost: z.string(), snapshot: FiscalDocumentSnapshot }),
+});
+export const DebitNoteIssued = defineEvent({
+  type: 'sales.debit_note.issued', aggregateType: SALES_ENTITIES.debitNote,
+  schema: z.object({ debitNoteId: z.uuid(), invoiceId: z.uuid(), customerId: z.uuid(), snapshot: FiscalDocumentSnapshot }),
+});
+export const DebitNoteVoided = defineEvent({
+  type: 'sales.debit_note.voided', aggregateType: SALES_ENTITIES.debitNote,
+  schema: z.object({ debitNoteId: z.uuid(), invoiceId: z.uuid(), number: z.string(), reason: z.string() }),
 });
 export const CollectionPosted = defineEvent({
   type: 'sales.payment.received', aggregateType: SALES_ENTITIES.collection,
@@ -100,10 +108,20 @@ export interface SalesInvoiceSummary {
   subtotal: string; total: string; creditedAmount: string; paidAmount: string; balance: string; paymentStatus: 'open' | 'partial' | 'paid'; createdBy: string | null;
   lines: Array<{ productId: string | null; subtotal: string }>;
 }
+/** Goods that leave with a delivery or a direct invoice (what a waybill / guía de remisión must cover). */
+export interface SalesShipment {
+  source: 'delivery' | 'invoice'; id: string; number: string | null; docDate: string; status: 'draft' | 'posted' | 'voided';
+  customerId: string; warehouseId: string | null; branchId: string | null; shipTo: string | null;
+  carrier: { name: string | null; idNumber: string | null; plate: string | null };
+  lines: Array<{ productId: string | null; description: string | null; qty: string; uomId: string | null }>;
+  /** the invoice that supports the move (number and date), when there is one */
+  invoice: { id: string; number: string | null; docDate: string } | null;
+}
 export interface SalesPort {
   createInvoice(input: SalesInvoiceRequest): Promise<SalesInvoiceResult>;
   collect(input: SalesCollectionRequest): Promise<SalesCollectionResult>;
   /** issued (and voided) invoices by id or by date range, with balance and lines; drafts are excluded */
   invoices(query: { ids?: string[]; from?: string; to?: string; customerIds?: string[] }): Promise<SalesInvoiceSummary[]>;
+  shipment(source: { deliveryId: string } | { invoiceId: string }): Promise<SalesShipment>;
 }
 export const SalesPortToken = definePort<SalesPort>('sales.SalesPort');

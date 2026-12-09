@@ -66,6 +66,8 @@ export interface ProductInfo {
   purchaseTaxId: string | null;
   saleTaxId: string | null;
   lastPurchaseCost: string | null;
+  /** custom fields (e.g. a localization's product codes) */
+  custom: Record<string, unknown>;
   uoms: Array<{ uomId: string; code: string; factor: string; isPurchaseDefault: boolean }>;
 }
 

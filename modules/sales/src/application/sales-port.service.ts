@@ -1,9 +1,9 @@
 import { Injectable } from '@nestjs/common';
 import { and, asc, eq, gte, inArray, isNull, lte, ne, type SQL } from 'drizzle-orm';
 import { coreTables, DbService } from '@erp/core';
-import { DomainError } from '@erp/kernel';
-import type { SalesCollectionRequest, SalesCollectionResult, SalesInvoiceRequest, SalesInvoiceResult, SalesInvoiceSummary, SalesPort } from '../contracts/index.js';
-import { invoice, invoiceLine } from '../infrastructure/schema.js';
+import { DomainError, notFound } from '@erp/kernel';
+import type { SalesCollectionRequest, SalesCollectionResult, SalesInvoiceRequest, SalesInvoiceResult, SalesInvoiceSummary, SalesPort, SalesShipment } from '../contracts/index.js';
+import { delivery, deliveryLine, invoice, invoiceLine } from '../infrastructure/schema.js';
 import { SalesInvoicesService } from './invoices.service.js';
 import { ReceivablesService } from './receivables.service.js';
 
@@ -46,5 +46,30 @@ export class SalesPortService implements SalesPort {
       creditedAmount: r.creditedAmount, paidAmount: r.paidAmount, balance: r.balance, paymentStatus: r.paymentStatus, createdBy: r.createdBy ?? null,
       lines: lines.filter((l) => l.invoiceId === r.id).map((l) => ({ productId: l.productId, subtotal: l.subtotal })),
     }));
+  }
+
+  async shipment(src: { deliveryId: string } | { invoiceId: string }): Promise<SalesShipment> {
+    if ('deliveryId' in src) {
+      const [d] = await this.db.q.select().from(delivery).where(and(eq(delivery.id, src.deliveryId), eq(delivery.companyId, this.db.companyId)));
+      if (!d) throw notFound('Despacho', src.deliveryId);
+      const lines = await this.db.q.select().from(deliveryLine).where(eq(deliveryLine.deliveryId, d.id)).orderBy(asc(deliveryLine.sortOrder));
+      const billed = lines.length ? await this.db.q.select({ id: invoice.id, number: invoice.number, docDate: invoice.docDate, branchId: invoice.branchId }).from(invoiceLine)
+        .innerJoin(invoice, eq(invoice.id, invoiceLine.invoiceId)).where(and(inArray(invoiceLine.deliveryLineId, lines.map((l) => l.id)), ne(invoice.status, 'voided'))).limit(1) : [];
+      return {
+        source: 'delivery', id: d.id, number: d.number, docDate: d.docDate, status: d.status, customerId: d.customerId, warehouseId: d.warehouseId, branchId: billed[0]?.branchId ?? null,
+        shipTo: d.shipTo, carrier: { name: d.carrierName, idNumber: d.carrierIdNumber, plate: d.vehiclePlate },
+        lines: lines.map((l) => ({ productId: l.productId, description: null, qty: l.qty, uomId: l.uomId })),
+        invoice: billed[0] ? { id: billed[0].id, number: billed[0].number, docDate: billed[0].docDate } : null,
+      };
+    }
+    const [i] = await this.db.q.select().from(invoice).where(and(eq(invoice.id, src.invoiceId), eq(invoice.companyId, this.db.companyId)));
+    if (!i) throw notFound('Factura', src.invoiceId);
+    const lines = await this.db.q.select().from(invoiceLine).where(eq(invoiceLine.invoiceId, i.id)).orderBy(asc(invoiceLine.sortOrder));
+    return {
+      source: 'invoice', id: i.id, number: i.number, docDate: i.docDate, status: i.status, customerId: i.customerId, warehouseId: i.warehouseId, branchId: i.branchId, shipTo: null,
+      carrier: { name: null, idNumber: null, plate: null },
+      lines: lines.filter((l) => l.productId).map((l) => ({ productId: l.productId, description: l.description, qty: l.qty, uomId: l.uomId })),
+      invoice: { id: i.id, number: i.number, docDate: i.docDate },
+    };
   }
 }

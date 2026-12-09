@@ -2,6 +2,14 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Client, VALID } from './helpers.js';
 import { phase2Company, type Phase2Ctx } from './phase2-helpers.js';
 
+const plusDays = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+/** The next Monday after today in Ecuador (UTC−5): the agenda only offers future slots. */
+const MON = (() => {
+  const today = new Date(Date.now() - 5 * 3600_000).toISOString().slice(0, 10);
+  const dow = new Date(`${today}T00:00:00Z`).getUTCDay();
+  return plusDays(today, ((8 - dow) % 7) || 7);
+})();
+
 describe('Fase 6b — óptica y clínicas: agenda, historia clínica configurable, recetas, laboratorio y venta', () => {
   let x: Phase2Ctx;
   let doctor: Client;
@@ -41,24 +49,27 @@ describe('Fase 6b — óptica y clínicas: agenda, historia clínica configurabl
     const p = await reception.post('/optics/patients', { party: { idType: 'national_id', idNumber: VALID.cedula2, legalName: 'Carlos Méndez', phone: '0991234567' },
       birthDate: '1990-12-08', sex: 'male', allergies: 'Ninguna conocida' });
     expect(p.status).toBe(201);
-    expect(p.body).toMatchObject({ recordNumber: 'HC-000001', name: 'Carlos Méndez', age: 35 });
+    // age is computed against today (company time zone); born 1990-12-08
+    const now = new Date(Date.now() - 5 * 3600_000);
+    const age = now.getUTCFullYear() - 1990 - (now.getUTCMonth() < 11 || (now.getUTCMonth() === 11 && now.getUTCDate() < 8) ? 1 : 0);
+    expect(p.body).toMatchObject({ recordNumber: 'HC-000001', name: 'Carlos Méndez', age });
     ids.patient = p.body.id;
     expect((await reception.post('/optics/patients', { party: { idType: 'national_id', idNumber: VALID.cedula2, legalName: 'Carlos Méndez' } })).body.error.code).toBe('DUPLICATE');
 
-    // Monday 2026-12-07: 09:00–12:00 local in 30-minute slots
-    const slots = (await reception.get(`/optics/appointments/slots?practitionerId=${ids.practitioner}&date=2026-12-07&appointmentTypeId=${ids.type}`)).body;
-    expect(slots[0].start).toBe('2026-12-07T14:00:00.000Z');
+    // next Monday (MON): 09:00–12:00 local in 30-minute slots
+    const slots = (await reception.get(`/optics/appointments/slots?practitionerId=${ids.practitioner}&date=${MON}&appointmentTypeId=${ids.type}`)).body;
+    expect(slots[0].start).toBe(`${MON}T14:00:00.000Z`);
     expect(slots).toHaveLength(11);  // 09:00 … 11:30 every 15 minutes
-    const a = await reception.post('/optics/appointments', { patientId: ids.patient, practitionerId: ids.practitioner, appointmentTypeId: ids.type, startsAt: '2026-12-07T09:00:00-05:00', reason: 'Visión borrosa de lejos' });
+    const a = await reception.post('/optics/appointments', { patientId: ids.patient, practitionerId: ids.practitioner, appointmentTypeId: ids.type, startsAt: `${MON}T09:00:00-05:00`, reason: 'Visión borrosa de lejos' });
     expect(a.status).toBe(201);
-    expect(a.body).toMatchObject({ status: 'scheduled', endsAt: '2026-12-07T14:30:00.000Z', typeName: 'Consulta optométrica' });
+    expect(a.body).toMatchObject({ status: 'scheduled', endsAt: `${MON}T14:30:00.000Z`, typeName: 'Consulta optométrica' });
     ids.appointment = a.body.id;
     const p2 = (await reception.post('/optics/patients', { party: { idType: 'passport', idNumber: 'AB123456', legalName: 'Ana Ruiz' } })).body.id;
-    const clash = await reception.post('/optics/appointments', { patientId: p2, practitionerId: ids.practitioner, appointmentTypeId: ids.type, startsAt: '2026-12-07T09:15:00-05:00' });
+    const clash = await reception.post('/optics/appointments', { patientId: p2, practitionerId: ids.practitioner, appointmentTypeId: ids.type, startsAt: `${MON}T09:15:00-05:00` });
     expect(clash.body.error).toMatchObject({ code: 'SCHEDULE_CONFLICT' });
-    expect((await reception.post('/optics/appointments', { patientId: p2, practitionerId: ids.practitioner, appointmentTypeId: ids.type, startsAt: '2026-12-07T13:00:00-05:00' })).body.error.code)
+    expect((await reception.post('/optics/appointments', { patientId: p2, practitionerId: ids.practitioner, appointmentTypeId: ids.type, startsAt: `${MON}T13:00:00-05:00` })).body.error.code)
       .toBe('OUTSIDE_SCHEDULE');
-    const extra = await reception.post('/optics/appointments', { patientId: p2, practitionerId: ids.practitioner, appointmentTypeId: ids.type, startsAt: '2026-12-07T13:00:00-05:00', allowOutsideSchedule: true });
+    const extra = await reception.post('/optics/appointments', { patientId: p2, practitionerId: ids.practitioner, appointmentTypeId: ids.type, startsAt: `${MON}T13:00:00-05:00`, allowOutsideSchedule: true });
     expect(extra.status).toBe(201);
     expect((await reception.post(`/optics/appointments/${extra.body.id}/status`, { status: 'cancelled' })).body.error.code).toBe('VALIDATION');
     expect((await reception.post(`/optics/appointments/${extra.body.id}/status`, { status: 'cancelled', reason: 'El paciente reprogramará' })).body.status).toBe('cancelled');
@@ -72,7 +83,7 @@ describe('Fase 6b — óptica y clínicas: agenda, historia clínica configurabl
   it('records an encounter on the template, signs it (immutable afterwards) and corrects it with an addendum', async () => {
     const e = await doctor.post('/optics/encounters', { patientId: ids.patient, appointmentId: ids.appointment });
     expect(e.status).toBe(201);
-    expect(e.body).toMatchObject({ status: 'draft', practitionerName: 'Dra. Paula Ortiz', templateName: 'Consulta optométrica', encounterDate: '2026-12-07' });
+    expect(e.body).toMatchObject({ status: 'draft', practitionerName: 'Dra. Paula Ortiz', templateName: 'Consulta optométrica', encounterDate: `${MON}` });
     ids.encounter = e.body.id;
     // the same appointment opens the same encounter
     expect((await doctor.post('/optics/encounters', { patientId: ids.patient, appointmentId: ids.appointment })).body.id).toBe(ids.encounter);
@@ -96,7 +107,7 @@ describe('Fase 6b — óptica y clínicas: agenda, historia clínica configurabl
   });
 
   it('issues the optical prescription from the encounter (registered once) and prints it', async () => {
-    const rx = await doctor.post('/optics/prescriptions', { kind: 'optical', patientId: ids.patient, encounterId: ids.encounter, validUntil: '2027-12-07' });
+    const rx = await doctor.post('/optics/prescriptions', { kind: 'optical', patientId: ids.patient, encounterId: ids.encounter, validUntil: plusDays(MON, 365) });
     expect(rx.status).toBe(201);
     expect(rx.body).toMatchObject({ number: 'REC-2026-00001', practitionerName: 'Dra. Paula Ortiz', optical: { od: { sphere: '-1.75', axis: '180' }, pd: '63' } });
     ids.rx = rx.body.id;
@@ -115,7 +126,7 @@ describe('Fase 6b — óptica y clínicas: agenda, historia clínica configurabl
   });
 
   it('sends the eyeglasses to the lab, sells them with a down payment and delivers them', async () => {
-    const o = await reception.post('/optics/lab-orders', { kind: 'optical', patientId: ids.patient, prescriptionId: ids.rx, labPartyId: ids.lab, dueDate: '2026-12-12',
+    const o = await reception.post('/optics/lab-orders', { kind: 'optical', patientId: ids.patient, prescriptionId: ids.rx, labPartyId: ids.lab, dueDate: plusDays(MON, 5),
       items: [{ kind: 'frame', description: 'Armazón metálico negro', productId: ids.frame }, { kind: 'lens', description: 'Lunas CR-39 antirreflejo' }] });
     expect(o.status).toBe(201);
     expect(o.body).toMatchObject({ number: 'LAB-2026-00001', status: 'draft', labName: 'Laboratorio Óptico Andino', prescription: { number: 'REC-2026-00001' } });

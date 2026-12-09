@@ -59,7 +59,7 @@ export const invoice = s.table('invoice', {
   docDate: d('doc_date').notNull(), dueDate: d('due_date').notNull(), customerId: uuid('customer_id').notNull(), orderId: uuid('order_id'), currency: text('currency').notNull(),
   exchangeRate: num('exchange_rate').notNull(), paymentTermsDays: integer('payment_terms_days').notNull().default(0),
   paymentMethod: text('payment_method').$type<PaymentMethod>().notNull().default('cash'), ...totals, discount: num('discount').notNull(),
-  creditedAmount: num('credited_amount').notNull().default('0'), paidAmount: num('paid_amount').notNull().default('0'), balance: num('balance').notNull().default('0'),
+  creditedAmount: num('credited_amount').notNull().default('0'), debitedAmount: num('debited_amount').notNull().default('0'), paidAmount: num('paid_amount').notNull().default('0'), balance: num('balance').notNull().default('0'),
   paymentStatus: text('payment_status').$type<'open' | 'partial' | 'paid'>().notNull().default('open'), costTotal: num('cost_total'),
   status: text('status').$type<'draft' | 'posted' | 'voided'>().notNull().default('draft'), notes: text('notes'),
   custom: jsonb('custom').$type<Record<string, unknown>>().notNull().default({}), ...posting, ...tracking,
@@ -76,6 +76,20 @@ export const invoiceTax = s.table('invoice_tax', {
   code: text('code').notNull(), rate: num('rate').notNull(), base: num('base').notNull(), amount: num('amount').notNull(),
 });
 
+export const debitNote = s.table('debit_note', {
+  id: uuid('id').primaryKey(), companyId: uuid('company_id').notNull(), number: text('number'), branchId: uuid('branch_id').notNull(), invoiceId: uuid('invoice_id').notNull(),
+  customerId: uuid('customer_id').notNull(), docDate: d('doc_date').notNull(), reason: text('reason').notNull(), currency: text('currency').notNull(), ...totals,
+  status: text('status').$type<'draft' | 'posted' | 'voided'>().notNull().default('draft'), ...posting, ...tracking,
+});
+export const debitNoteLine = s.table('debit_note_line', {
+  id: uuid('id').primaryKey(), companyId: uuid('company_id').notNull(), debitNoteId: uuid('debit_note_id').notNull(), sortOrder: integer('sort_order').notNull().default(0),
+  description: text('description').notNull(), amount: num('amount').notNull(), taxIds: uuid('tax_ids').array().notNull(), subtotal: num('subtotal').notNull(),
+  taxAmount: num('tax_amount').notNull(), total: num('total').notNull(),
+});
+export const debitNoteTax = s.table('debit_note_tax', {
+  id: uuid('id').primaryKey(), companyId: uuid('company_id').notNull(), debitNoteId: uuid('debit_note_id').notNull(), lineId: uuid('line_id'), taxId: uuid('tax_id').notNull(),
+  code: text('code').notNull(), rate: num('rate').notNull(), base: num('base').notNull(), amount: num('amount').notNull(),
+});
 export const creditNote = s.table('credit_note', {
   id: uuid('id').primaryKey(), companyId: uuid('company_id').notNull(), number: text('number'), branchId: uuid('branch_id').notNull(), invoiceId: uuid('invoice_id').notNull(),
   customerId: uuid('customer_id').notNull(), docDate: d('doc_date').notNull(), reason: text('reason').notNull(), returnStock: boolean('return_stock').notNull().default(false),

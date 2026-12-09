@@ -5,6 +5,7 @@ export const SYSTEM_ROLES: Array<{ code: string; name: string; description: stri
   { code: 'receivable', name: 'Clientes (cuentas por cobrar)', description: 'Saldo de facturas de venta, notas de crédito y cobros. Los anticipos quedan como saldo acreedor.' },
   { code: 'payable', name: 'Proveedores (cuentas por pagar)', description: 'Saldo de facturas de compra y pagos. Los anticipos quedan como saldo deudor.' },
   { code: 'revenue', name: 'Ingresos por ventas', description: 'Por línea vendida; se puede separar por categoría o producto.' },
+  { code: 'other_income', name: 'Otros ingresos', description: 'Cargos a clientes por notas de débito (intereses de mora, gastos de cobranza).' },
   { code: 'sales_returns', name: 'Devoluciones y descuentos en ventas', description: 'Notas de crédito.' },
   { code: 'cost_of_sales', name: 'Costo de ventas', description: 'Costo de la mercadería despachada o facturada.' },
   { code: 'inventory', name: 'Inventario', description: 'Valor del stock; se puede separar por categoría o bodega.' },
@@ -59,6 +60,18 @@ export const DEFAULT_RULES: DefaultRule[] = [
         { side: 'debit', account: 'sales_returns', amount: 'item.subtotal', per: 'lines' },
         { side: 'debit', account: 'tax_sales', amount: 'item.amount', per: 'taxes', description: '{code} · nota de crédito {number}' },
         { side: 'credit', account: 'receivable', amount: 'total', party: true },
+      ],
+    },
+  },
+  {
+    code: 'SALES_DEBIT_NOTE', eventType: 'sales.debit_note.issued', name: 'Nota de débito en ventas', sortOrder: 25,
+    description: 'Clientes al debe; otros ingresos e impuestos al haber.',
+    definition: {
+      description: 'Nota de débito {number} · {partyName}',
+      lines: [
+        { side: 'debit', account: 'receivable', amount: 'total', party: true },
+        { side: 'credit', account: 'other_income', amount: 'item.subtotal', per: 'lines' },
+        { side: 'credit', account: 'tax_sales', amount: 'item.amount', per: 'taxes', description: '{code} · nota de débito {number}' },
       ],
     },
   },
@@ -194,6 +207,7 @@ export const DEFAULT_RULES: DefaultRule[] = [
 /** `<event>.voided` -> how to find the entries to reverse */
 export const VOID_EVENTS: Record<string, { sourceEntity: string; idField: string; originEvents: string[] }> = {
   'sales.invoice.voided': { sourceEntity: 'sales.invoice', idField: 'invoiceId', originEvents: ['sales.invoice.issued'] },
+  'sales.debit_note.voided': { sourceEntity: 'sales.debit_note', idField: 'debitNoteId', originEvents: ['sales.debit_note.issued'] },
   'sales.payment.voided': { sourceEntity: 'sales.collection', idField: 'collectionId', originEvents: ['sales.payment.received'] },
   'purchasing.invoice.voided': { sourceEntity: 'purchasing.invoice', idField: 'invoiceId', originEvents: ['purchasing.invoice.posted'] },
   'purchasing.payment.voided': { sourceEntity: 'purchasing.payment', idField: 'paymentId', originEvents: ['purchasing.payment.posted'] },

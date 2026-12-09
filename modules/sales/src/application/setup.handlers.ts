@@ -44,7 +44,7 @@ export class SalesSetup {
       await this.numbering.createSeries(t.id, { code: 'GEN', pattern, isDefault: true, gapless });
     }
     // fiscal documents: one series per branch (establishment) and emission point 001, sequential without gaps
-    for (const [entity, code, name] of [[SALES_ENTITIES.invoice, 'VEN-FAC', 'Factura'], [SALES_ENTITIES.creditNote, 'VEN-NC', 'Nota de crédito']] as const) {
+    for (const [entity, code, name] of [[SALES_ENTITIES.invoice, 'VEN-FAC', 'Factura'], [SALES_ENTITIES.creditNote, 'VEN-NC', 'Nota de crédito'], [SALES_ENTITIES.debitNote, 'VEN-ND', 'Nota de débito']] as const) {
       if (await this.numbering.typeForEntity(entity)) continue;
       const t = await this.numbering.createType({ entity, code, name });
       for (const b of branches) {

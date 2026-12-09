@@ -10,7 +10,10 @@ import { ReceiptsService } from './application/receipts.service.js';
 import { PurchasingCompanyCreated, PurchasingModuleEnabled, PurchasingSetup, SupplierProfiles } from './application/setup.handlers.js';
 import { PayablesDueWidget, PURCHASING_DATASETS } from './insights.js';
 
-const providers = [PayablesDueWidget, PurchasingCommon, OrdersService, ReceiptsService, PayablesService, PurchasingSetup, PurchasingCompanyCreated, PurchasingModuleEnabled, SupplierProfiles];
+import { PurchasingDataService } from './application/purchasing-data.service.js';
+import { PurchasingDataPortToken } from './contracts/index.js';
+
+const providers = [PayablesDueWidget, PurchasingDataService, PurchasingCommon, OrdersService, ReceiptsService, PayablesService, PurchasingSetup, PurchasingCompanyCreated, PurchasingModuleEnabled, SupplierProfiles];
 
 @Module({ imports: [CoreModule], controllers: [PurchasingController], providers, exports: providers })
 export class PurchasingModule {}
@@ -23,6 +26,7 @@ export const purchasingManifest = defineModule({
   dependsOn: ['core', 'inventory'],
   migrationsDir: fileURLToPath(new URL('../migrations', import.meta.url)),
   nestModule: PurchasingModule,
+  provides: [{ port: PurchasingDataPortToken, implementation: PurchasingDataService }],
   datasets: PURCHASING_DATASETS,
   widgets: [{ code: 'purchasing.payables_due', label: 'Pagos a proveedores próximos', permission: 'purchasing.payable.read', size: 'sm', order: 20, provider: PayablesDueWidget }],
   entities: [
@@ -31,11 +35,12 @@ export const purchasingManifest = defineModule({
     { code: 'purchasing.receipt', label: 'entity.goodsReceipt', numbering: true, audit: true },
     { code: 'purchasing.invoice', label: 'entity.supplierInvoice', numbering: true, customFields: true, audit: true },
     { code: 'purchasing.payment', label: 'entity.supplierPayment', numbering: true, audit: true },
+    { code: 'purchasing.purchase_settlement', label: 'entity.purchaseSettlement', numbering: true, audit: true },
   ],
   events: {
     publishes: [
       'purchasing.order.approved', 'purchasing.receipt.posted', 'purchasing.receipt.voided', 'purchasing.invoice.posted', 'purchasing.invoice.voided',
-      'purchasing.payment.posted', 'purchasing.payment.voided',
+      'purchasing.payment.posted', 'purchasing.payment.voided', 'purchasing.withholding.issued', 'purchasing.purchase_settlement.issued',
     ],
     subscribes: [
       { event: 'core.company.created', handler: PurchasingCompanyCreated, mode: 'sync' },

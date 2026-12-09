@@ -76,16 +76,16 @@ describe('Fase 4 — contabilidad: asientos automáticos, matriz, períodos y es
     await x.admin.put(`/purchasing/invoices/${draft.body.id}`, { supplierId: ids.supplier, branchId: x.branch1, supplierNumber: '001-001-000000777', docDate: '2026-01-08', lines,
       withholdings: [{ taxId: ids.ret312 }, { taxId: ids.riva30 }] });
     const posted = await x.admin.post(`/purchasing/invoices/${draft.body.id}/post`);
-    expect(posted.body).toMatchObject({ total: '59.800000', withholdingTotal: '3.250000', balance: '56.550000' });
+    expect(posted.body).toMatchObject({ total: '59.800000', withholdingTotal: '3.380000', balance: '56.420000' });
     ids.purchase = draft.body.id;
-    // 52.00 + IVA 7.80 = 59.80; renta 1.75 % = 0.91; IVA 30 % = 2.34 -> owed 56.55
-    expect(await netOf(draft.body.id)).toEqual({ '2.01.03.03': 50, '5.1.02': 2, '1.01.05.01': 7.8, '2.01.03.01': -56.55, '2.01.07.02': -0.91, '2.01.07.03': -2.34 });
+    // 52.00 + IVA 7.80 = 59.80; renta 2 % (código 312, catálogo ATS 2026) = 1.04; IVA 30 % = 2.34 -> owed 56.42
+    expect(await netOf(draft.body.id)).toEqual({ '2.01.03.03': 50, '5.1.02': 2, '1.01.05.01': 7.8, '2.01.03.01': -56.42, '2.01.07.02': -1.04, '2.01.07.03': -2.34 });
     const [inv] = await entriesOf(draft.body.id);
     expect(inv!.lines.find((l) => l.accountCode === '2.01.03.01')!.partyId).toBe(ids.supplier);
 
-    const pay = await x.admin.post('/purchasing/payments', { supplierId: ids.supplier, docDate: '2026-01-10', method: 'transfer', amount: '56.55', allocations: [{ invoiceId: draft.body.id, amount: '56.55' }] });
+    const pay = await x.admin.post('/purchasing/payments', { supplierId: ids.supplier, docDate: '2026-01-10', method: 'transfer', amount: '56.42', allocations: [{ invoiceId: draft.body.id, amount: '56.42' }] });
     expect(pay.status).toBe(201);
-    expect(await netOf(pay.body.id)).toEqual({ '2.01.03.01': 56.55, '1.01.01.03': -56.55 });
+    expect(await netOf(pay.body.id)).toEqual({ '2.01.03.01': 56.42, '1.01.01.03': -56.42 });
   });
 
   it('sales: revenue, VAT and receivable in one entry; cost of sales from the stock movement; category-specific revenue account', async () => {
@@ -146,9 +146,9 @@ describe('Fase 4 — contabilidad: asientos automáticos, matriz, períodos y es
     const tb = (await x.admin.get('/accounting/reports/trial-balance?from=2026-01-01&to=2026-01-31')).body;
     expect(tb.balanced).toBe(true);
     const bank = tb.rows.find((r: { code: string }) => r.code === '1.01.01.03');
-    expect(bank).toMatchObject({ closingCredit: '86.55' }); // −56.55 payment −30 utilities
+    expect(bank).toMatchObject({ closingCredit: '86.42' }); // −56.42 payment −30 utilities
     const group = tb.rows.find((r: { code: string }) => r.code === '1.01.01');
-    expect(group).toMatchObject({ isPostable: false, closingCredit: '29.05' }); // 57.50 cash box − 86.55 bank
+    expect(group).toMatchObject({ isPostable: false, closingCredit: '28.92' }); // 57.50 cash box − 86.42 bank
 
     const is = (await x.admin.get('/accounting/reports/income-statement?from=2026-01-01&to=2026-01-31')).body;
     // income 50 + 100 + 5 ; costs 20 + 2 (cost of the voided sale) + 2 (price variance) + 30 (utilities).
@@ -159,7 +159,7 @@ describe('Fase 4 — contabilidad: asientos automáticos, matriz, períodos y es
     expect(bs.totalAssets).toBe(bs.totalLiabilitiesAndEquity);
 
     const cf = (await x.admin.get('/accounting/reports/cash-flow?from=2026-01-01&to=2026-01-31')).body;
-    expect(cf).toMatchObject({ opening: '0.00', closing: '-29.05', netChange: '-29.05', reconciles: true });
+    expect(cf).toMatchObject({ opening: '0.00', closing: '-28.92', netChange: '-28.92', reconciles: true });
     expect(cf.operating.find((r: { code: string }) => r.code === '1.01.02.05')).toMatchObject({ amount: '57.50' });
 
     const ledger = (await x.admin.get(`/accounting/reports/ledger?accountId=${acc['1.01.02.05']}&from=2026-01-01&to=2026-01-31`)).body;

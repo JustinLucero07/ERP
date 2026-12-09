@@ -27,6 +27,25 @@ export interface PayrollRules {
 }
 export const PayrollRulesPort = definePort<PayrollRules>('payroll.PayrollRules');
 
+/** What an employee received and had withheld in a year (approved runs paid in that year), for annual tax returns. */
+export interface EmployeeYearSummary {
+  employeeId: string;
+  party: { id: string; idType: string; idNumber: string; legalName: string; email: string | null };
+  branchCode: string;
+  hireDate: string;
+  terminationDate: string | null;
+  custom: Record<string, unknown>;
+  /** sum of each concept by code (earnings, deductions, employer contributions) */
+  totals: Record<string, string>;
+  /** last value of each input variable in the year (e.g. the projected annual personal-expense rebate) */
+  lastVariables: Record<string, string>;
+  months: number;
+}
+export interface PayrollData {
+  yearSummary(year: number): Promise<EmployeeYearSummary[]>;
+}
+export const PayrollDataPortToken = definePort<PayrollData>('payroll.PayrollData');
+
 const conceptTotal = z.object({ code: z.string(), name: z.string(), kind: z.string(), amount: z.string(), debitRole: z.string().nullable(), creditRole: z.string().nullable(), branchId: z.uuid() });
 
 export const PayrollRunApproved = defineEvent({

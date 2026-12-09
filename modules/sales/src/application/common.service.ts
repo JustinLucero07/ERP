@@ -16,7 +16,7 @@ type Tax = typeof coreTables.tax.$inferSelect;
 export class SalesCommon {
   constructor(
     readonly db: DbService,
-    private readonly numbering: NumberingService,
+    readonly numbering: NumberingService,
     private readonly permissions: PermissionService,
     private readonly ports: PortRegistryService,
     readonly parties: PartiesService,
@@ -122,7 +122,7 @@ export class SalesCommon {
 
   /** Builds the fiscal snapshot carried by `sales.invoice.issued` / `sales.credit_note.issued`. */
   async snapshot(input: {
-    kind: 'invoice' | 'credit_note'; documentId: string; number: string; date: string; dueDate: string | null; currency: string; branchId: string; customerId: string;
+    kind: 'invoice' | 'credit_note' | 'debit_note'; documentId: string; number: string; date: string; dueDate: string | null; currency: string; branchId: string; customerId: string;
     subtotal: string; discount: string; taxTotal: string; total: string; paymentMethod: string; paymentTermsDays: number;
     lines: Array<{ id: string; productId?: string | null; code: string | null; description: string; qty: string; unitPrice: string; discount: string; subtotal: string }>;
     lineTaxes: Array<{ lineId: string | null; taxId: string; code: string; rate: string; base: string; amount: string }>;

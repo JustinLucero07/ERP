@@ -26,7 +26,7 @@ const niceMax = (v: number) => {
 export function BarChart({ points, format, title, height = 180, width = 600 }: { points: Array<{ label: string; value: number }>; format: ValueFormat; title: string; height?: number; width?: number }) {
   const [hover, setHover] = useState<number | null>(null);
   if (!points.length || points.every((p) => !p.value)) return <p className="py-8 text-center text-sm text-ink-faint">Todavía no hay movimientos en este período</p>;
-  const W = width, H = height, padL = 52, padB = 22, padT = 8;
+  const W = width, H = height, padL = 80, padB = 22, padT = 8;
   const max = niceMax(Math.max(...points.map((p) => p.value), 0));
   const min = Math.min(0, ...points.map((p) => p.value));
   const span = max - min || 1;

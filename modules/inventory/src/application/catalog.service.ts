@@ -197,7 +197,7 @@ export class CatalogService implements OnModuleInit {
       .from(productUom).innerJoin(uom, eq(uom.id, productUom.uomId)).where(inArray(productUom.productId, ids));
     return rows.map(({ p, baseUomCode }) => ({
       id: p.id, code: p.code, name: p.name, type: p.type, categoryId: p.categoryId, baseUomId: p.baseUomId, baseUomCode, tracking: p.tracking, trackExpiry: p.trackExpiry,
-      purchaseTaxId: p.purchaseTaxId, saleTaxId: p.saleTaxId, lastPurchaseCost: p.lastPurchaseCost,
+      purchaseTaxId: p.purchaseTaxId, saleTaxId: p.saleTaxId, lastPurchaseCost: p.lastPurchaseCost, custom: p.custom ?? {},
       uoms: [{ uomId: p.baseUomId, code: baseUomCode, factor: '1', isPurchaseDefault: !uoms.some((u) => u.productId === p.id && u.isPurchaseDefault) },
         ...uoms.filter((u) => u.productId === p.id).map((u) => ({ uomId: u.uomId, code: u.code, factor: dec(u.factor).toString(), isPurchaseDefault: u.isPurchaseDefault }))],
     }));

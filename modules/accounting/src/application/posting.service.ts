@@ -5,7 +5,7 @@ import { InventoryPortToken } from '@erp/inventory/contracts';
 import { dec, DomainError } from '@erp/kernel';
 import type { DomainEvent } from '@erp/module-sdk';
 import type { SupplierInvoicePosted, SupplierPaymentPosted } from '@erp/purchasing/contracts';
-import type { CollectionPosted, CreditNoteIssued, SalesInvoiceIssued } from '@erp/sales/contracts';
+import type { CollectionPosted, CreditNoteIssued, DebitNoteIssued, SalesInvoiceIssued } from '@erp/sales/contracts';
 import type { z } from 'zod';
 import { VOID_EVENTS } from '../domain/default-rules.js';
 import { buildEntryLines, expandRule, type PostingDoc, type ResolveContext, type ResolvedLine, ROUNDING_TOLERANCE, ruleApplies, type RuleDefinition, type Values } from '../domain/posting.js';
@@ -19,6 +19,7 @@ type P<T extends { schema: z.ZodType }> = z.infer<T['schema']>;
 export const POSTABLE_EVENTS: Record<string, string> = {
   'sales.invoice.issued': 'Factura de venta emitida',
   'sales.credit_note.issued': 'Nota de crédito emitida',
+  'sales.debit_note.issued': 'Nota de débito emitida',
   'sales.payment.received': 'Cobro registrado',
   'purchasing.invoice.posted': 'Factura de proveedor contabilizada',
   'purchasing.payment.posted': 'Pago a proveedor',
@@ -213,11 +214,11 @@ function fillHeader(template: string, header: Values) {
 
 type Adapter = (svc: PostingService, payload: never) => Promise<PostingDoc | null>;
 
-async function salesDoc(svc: PostingService, kind: 'invoice' | 'credit_note', id: string, partyId: string, snap: P<typeof SalesInvoiceIssued>['snapshot'], eventType: string): Promise<PostingDoc> {
+async function salesDoc(svc: PostingService, kind: 'invoice' | 'credit_note' | 'debit_note', id: string, partyId: string, snap: P<typeof SalesInvoiceIssued>['snapshot'], eventType: string): Promise<PostingDoc> {
   const cats = await svc.categories(snap.lines.map((l) => l.productId));
   return {
     eventType, date: snap.date, currency: snap.currency, rate: await svc.rate(snap.currency, snap.date),
-    sourceEntity: kind === 'invoice' ? 'sales.invoice' : 'sales.credit_note', sourceId: id, sourceNumber: snap.number,
+    sourceEntity: `sales.${kind}`, sourceId: id, sourceNumber: snap.number,
     header: { number: snap.number, partyId, partyName: snap.customer.legalName, branchId: snap.branch.id ?? null, total: snap.total, subtotal: snap.subtotal,
       taxTotal: snap.taxTotal, discount: snap.discount, paymentMethod: snap.payments[0]?.method ?? null },
     collections: {
@@ -230,6 +231,7 @@ async function salesDoc(svc: PostingService, kind: 'invoice' | 'credit_note', id
 export const ADAPTERS: Record<string, Adapter> = {
   'sales.invoice.issued': (svc, p: P<typeof SalesInvoiceIssued>) => salesDoc(svc, 'invoice', p.invoiceId, p.customerId, p.snapshot, 'sales.invoice.issued'),
   'sales.credit_note.issued': (svc, p: P<typeof CreditNoteIssued>) => salesDoc(svc, 'credit_note', p.creditNoteId, p.customerId, p.snapshot, 'sales.credit_note.issued'),
+  'sales.debit_note.issued': (svc, p: P<typeof DebitNoteIssued>) => salesDoc(svc, 'debit_note', p.debitNoteId, p.customerId, p.snapshot, 'sales.debit_note.issued'),
 
   'sales.payment.received': async (svc, p: P<typeof CollectionPosted>) => ({
     eventType: 'sales.payment.received', date: p.docDate, currency: p.currency, rate: await svc.rate(p.currency, p.docDate),

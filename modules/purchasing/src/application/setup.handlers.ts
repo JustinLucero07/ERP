@@ -45,6 +45,12 @@ export class PurchasingSetup {
   constructor(private readonly db: DbService, private readonly numbering: NumberingService, private readonly roles: RolesService, private readonly workflows: WorkflowService, private readonly templates: TemplatesService) {}
 
   async seed() {
+    // liquidaciones de compra: the company's own fiscal series per branch
+    if (!(await this.numbering.typeForEntity(PURCHASING_ENTITIES.purchaseSettlement))) {
+      const t = await this.numbering.createType({ entity: PURCHASING_ENTITIES.purchaseSettlement, code: 'PUR-LC', name: 'Liquidación de compra' });
+      const branches = await this.db.q.select().from(coreTables.branch).where(and(eq(coreTables.branch.companyId, this.db.companyId), isNull(coreTables.branch.deletedAt)));
+      for (const b of branches) await this.numbering.createSeries(t.id, { code: `${b.code}-001`, branchId: b.id, emissionPoint: '001', pattern: '{branch}-{point}-{seq:9}', isDefault: true, gapless: true });
+    }
     // withholding vouchers: fiscal series per branch and emission point
     if (!(await this.numbering.typeForEntity(PURCHASING_ENTITIES.withholding))) {
       const t = await this.numbering.createType({ entity: PURCHASING_ENTITIES.withholding, code: 'PUR-RET', name: 'Comprobante de retención' });

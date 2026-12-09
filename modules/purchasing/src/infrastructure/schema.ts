@@ -64,6 +64,7 @@ export const invoice = pur.table('supplier_invoice', {
   docDate: d('doc_date').notNull(), dueDate: d('due_date').notNull(), currency: text('currency').notNull(), exchangeRate: num('exchange_rate').notNull(),
   orderId: uuid('order_id'), subtotal: num('subtotal').notNull(), discount: num('discount').notNull(), taxTotal: num('tax_total').notNull(), total: num('total').notNull(),
   paidAmount: num('paid_amount').notNull(), balance: num('balance').notNull(), paymentStatus: text('payment_status').$type<'open' | 'partial' | 'paid'>().notNull(),
+  docKind: text('doc_kind').$type<'invoice' | 'purchase_settlement'>().notNull().default('invoice'),
   withholdingNumber: text('withholding_number'), withholdingTotal: num('withholding_total').notNull().default('0'),
   status: text('status').$type<'draft' | 'posted' | 'voided'>().notNull().default('draft'), notes: text('notes'),
   custom: jsonb('custom').$type<Record<string, unknown>>().notNull().default({}), ...posting, ...tracking,

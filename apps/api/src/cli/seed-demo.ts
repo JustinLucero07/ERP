@@ -29,6 +29,8 @@ import { ReceivablesService, SalesInvoicesService, SalesOrdersService } from '@e
 import { installedModules } from '../installed-modules.js';
 
 const config = loadConfig();
+/** A date `n` days from the day the demo is loaded (for validations against "today", e.g. a quotation still in force). */
+const inDays = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
 const ADMIN_EMAIL = process.env.SEED_ADMIN_EMAIL ?? 'admin@demo.local';
 const ADMIN_PASSWORD = process.env.SEED_ADMIN_PASSWORD ?? 'Admin12345';
 const SELLER_PASSWORD = process.env.SEED_SELLER_PASSWORD ?? 'Vendedor123';
@@ -263,7 +265,7 @@ await db.run(adminCtx(factory.id), async () => {
   await ar.saveProfile(shop.id, { paymentTermsDays: 0 });
 
   const so = app.get(SalesOrdersService);
-  const quote = await so.save(null, { docKind: 'quotation', customerId: market.id, warehouseId: main.id, docDate: '2026-11-24', validUntil: '2026-12-08',
+  const quote = await so.save(null, { docKind: 'quotation', customerId: market.id, warehouseId: main.id, docDate: '2026-11-24', validUntil: inDays(15),   // relative to the load date: the quotation is converted below
     lines: [{ productId: detergent.id, uomId: uoms.UND!, qty: '240' }] });
   await so.quotationAction(quote.id, 'send');
   const order = await so.quotationAction(quote.id, 'convert');
@@ -483,6 +485,13 @@ const dist = await db.run(adminCtx(factory.id), async () => {
   void label;
   return { terminalId: terminal.id, routeId: route.id, detergentId: detergent.id, labelId: label.id, andesId: (await find('Distribuidora Demo Andes')).id, shopId: (await find('María Fernanda Demo')).id };
 });
+await db.run(userCtx(routeSellerId, factory.id), async () => {
+  const routes = app.get(RoutesService);
+  await routes.recordVisit({ routeId: dist.routeId, customerId: dist.andesId, date: '2026-11-30', status: 'sold', lines: [{ productId: dist.detergentId, qty: '60' }],
+    payment: { method: 'cash', amount: '100' }, latitude: '-2.170998', longitude: '-79.922359' });
+  await routes.recordVisit({ routeId: dist.routeId, customerId: dist.shopId, date: '2026-11-30', status: 'no_sale', noSaleReason: 'Tiene stock suficiente' });
+});
+// the POS sells with today's date, so it goes after the dated route visit (stock moves cannot be backdated)
 await db.run(userCtx(cashierId, factory.id), async () => {
   const pos = app.get(PosService);
   const s = await pos.openSession({ terminalId: dist.terminalId, openingAmount: '40' });
@@ -491,12 +500,6 @@ await db.run(userCtx(cashierId, factory.id), async () => {
   const live = await pos.getSession(s.id);
   // the drawer comes up 0.50 short at the cash-up
   await pos.closeSession(s.id, { countedAmount: (Number(live.expectedCashNow) - 0.5).toFixed(2), notes: 'Faltante de 0,50 reportado por la cajera' });
-});
-await db.run(userCtx(routeSellerId, factory.id), async () => {
-  const routes = app.get(RoutesService);
-  await routes.recordVisit({ routeId: dist.routeId, customerId: dist.andesId, date: '2026-11-30', status: 'sold', lines: [{ productId: dist.detergentId, qty: '60' }],
-    payment: { method: 'cash', amount: '100' }, latitude: '-2.170998', longitude: '-79.922359' });
-  await routes.recordVisit({ routeId: dist.routeId, customerId: dist.shopId, date: '2026-11-30', status: 'no_sale', noSaleReason: 'Tiene stock suficiente' });
 });
 const commissionRun = await db.run(adminCtx(factory.id), () => app.get(CommissionsService).calculate('2026-11-01', '2026-11-30'));
 await db.run(managerCtx, () => app.get(CommissionsService).approve(commissionRun.id));  // another user approves

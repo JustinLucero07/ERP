@@ -138,7 +138,7 @@ const TEMPLATE: ChartOfAccountsTemplate = {
   defaults: {
     receivable: '1.01.02.05', payable: '2.01.03.01', revenue: '4.1.01', sales_returns: '4.1.10', cost_of_sales: '5.1.01', inventory: '1.01.03.06',
     goods_received: '2.01.03.03', price_variance: '5.1.02', purchase_expense: '5.2.02.20', inventory_adjustment: '5.1.03', tax_sales: '2.01.07.01',
-    tax_purchases: '1.01.05.01', withholding_payable: '2.01.07.02', cash: '1.01.01.03', bank_charges: '5.2.03.02', bank_income: '4.3.01',
+    tax_purchases: '1.01.05.01', withholding_payable: '2.01.07.02', cash: '1.01.01.03', bank_charges: '5.2.03.02', bank_income: '4.3.01', other_income: '4.3.02',
     retained_earnings: '3.06.01', opening_balance: '3.06.03', year_result: '3.07.01', rounding: '5.2.03.03',
     payroll_expense: '5.2.02.01', payroll_employer_expense: '5.2.02.02', payroll_benefits_expense: '5.2.02.03', payroll_severance_expense: '5.2.02.04',
     payroll_payable: '2.01.07.08', iess_payable: '2.01.07.05', payroll_tax_payable: '2.01.07.12', provision_13: '2.01.07.09', provision_14: '2.01.07.10',

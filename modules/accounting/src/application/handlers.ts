@@ -34,6 +34,8 @@ const poster = (name: string) => {
 export const PostSalesInvoice = poster('PostSalesInvoice');
 export const PostCreditNote = poster('PostCreditNote');
 export const PostCollection = poster('PostCollection');
+export const PostDebitNote = poster('PostDebitNote');
+export const ReverseDebitNote = poster('ReverseDebitNote');
 export const PostSupplierInvoice = poster('PostSupplierInvoice');
 export const PostSupplierPayment = poster('PostSupplierPayment');
 export const PostStockMovement = poster('PostStockMovement');
@@ -53,6 +55,7 @@ export const ReverseGenericRequest = poster('ReverseGenericRequest');
 
 export const POSTING_SUBSCRIPTIONS = [
   ['sales.invoice.issued', PostSalesInvoice], ['sales.credit_note.issued', PostCreditNote], ['sales.payment.received', PostCollection],
+  ['sales.debit_note.issued', PostDebitNote], ['sales.debit_note.voided', ReverseDebitNote],
   ['purchasing.invoice.posted', PostSupplierInvoice], ['purchasing.payment.posted', PostSupplierPayment], ['inventory.movement.posted', PostStockMovement],
   ['banking.movement.posted', PostBankMovement], ['banking.transfer.posted', PostBankTransfer],
   ['sales.invoice.voided', ReverseSalesInvoice], ['sales.payment.voided', ReverseCollection], ['purchasing.invoice.voided', ReverseSupplierInvoice],

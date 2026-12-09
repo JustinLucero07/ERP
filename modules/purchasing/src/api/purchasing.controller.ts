@@ -41,7 +41,8 @@ const ReceiptBody = z.object({
 });
 const ReceiptsQuery = z.object({ status: z.string().optional(), orderId: z.uuid().optional() });
 const InvoiceBody = z.object({
-  supplierId: z.uuid(), branchId: z.uuid(), supplierNumber: z.string().trim().min(1).max(40), authorization: z.string().max(60).nullable().optional(),
+  docKind: z.enum(['invoice', 'purchase_settlement']).optional(),
+  supplierId: z.uuid(), branchId: z.uuid(), supplierNumber: z.string().trim().max(40).nullable().optional(), authorization: z.string().max(60).nullable().optional(),
   docDate: date, dueDate: date.nullable().optional(), currency: z.string().length(3).optional(), orderId: z.uuid().nullable().optional(),
   notes: z.string().max(2000).nullable().optional(), custom,
   lines: z.array(z.object({

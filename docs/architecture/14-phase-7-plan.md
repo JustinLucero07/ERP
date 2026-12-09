@@ -1,6 +1,6 @@
 # 14 — Plan de la Fase 7 (Dashboard, reportes, importación desde Excel, asistente de configuración)
 
-> **Estado:** en construcción.
+> **Estado:** entregada, pendiente de revisión.
 
 ## Principio
 Igual que menús y permisos, **cada módulo declara en su manifest** lo que aporta a esta fase; el núcleo y el módulo de

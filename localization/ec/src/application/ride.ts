@@ -5,7 +5,7 @@ import type { edocument } from '../infrastructure/schema.js';
 type Row = typeof edocument.$inferSelect;
 interface Tax { code: string; kind: string; rate: string; base: string; amount: string; locData: Record<string, unknown> }
 
-const DOC_LABEL: Record<string, string> = { '01': 'FACTURA', '04': 'NOTA DE CRÉDITO', '05': 'NOTA DE DÉBITO', '06': 'GUÍA DE REMISIÓN', '07': 'COMPROBANTE DE RETENCIÓN' };
+const DOC_LABEL: Record<string, string> = { '01': 'FACTURA', '03': 'LIQUIDACIÓN DE COMPRA DE BIENES Y PRESTACIÓN DE SERVICIOS', '04': 'NOTA DE CRÉDITO', '05': 'NOTA DE DÉBITO', '06': 'GUÍA DE REMISIÓN', '07': 'COMPROBANTE DE RETENCIÓN' };
 const PAYMENT_LABEL: Record<string, string> = {
   cash: 'SIN UTILIZACIÓN DEL SISTEMA FINANCIERO', credit: 'SIN UTILIZACIÓN DEL SISTEMA FINANCIERO', transfer: 'OTROS CON UTILIZACIÓN DEL SISTEMA FINANCIERO',
   check: 'OTROS CON UTILIZACIÓN DEL SISTEMA FINANCIERO', card: 'TARJETA DE CRÉDITO', other: 'OTROS CON UTILIZACIÓN DEL SISTEMA FINANCIERO',
@@ -30,6 +30,14 @@ function vatSummary(taxes: Tax[], subtotal: string) {
   return rows;
 }
 
+/** Mandatory legends of the issuer shown under "Información adicional" (ficha 2.34, anexos 24 y 26). */
+function issuerLegends(issuer: Issuer, sales: boolean) {
+  return [
+    ...(sales && issuer.granContribuyente ? [{ name: 'Gran Contribuyente', value: issuer.granContribuyente }] : []),
+    ...(issuer.softwareProviderRuc ? [{ name: 'RUC Proveedor', value: issuer.softwareProviderRuc }] : []),
+  ];
+}
+
 /** Plain data for the RIDE template (Handlebars `record`). */
 export function buildRideRecord(row: Row, issuer: Issuer): Record<string, unknown> {
   const snap = row.snapshot as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -47,13 +55,28 @@ export function buildRideRecord(row: Row, issuer: Issuer): Record<string, unknow
       contribuyenteEspecial: issuer.contribuyenteEspecial, agenteRetencion: issuer.agenteRetencion,
       rimpeLabel: issuer.rimpe === 'emprendedor' ? 'CONTRIBUYENTE RÉGIMEN RIMPE' : issuer.rimpe === 'negocio_popular' ? 'CONTRIBUYENTE NEGOCIO POPULAR - RÉGIMEN RIMPE' : null,
     },
-    isWithholding, isSales: !isWithholding,
+    isWithholding, isWaybill: row.docType === '06', isSales: !isWithholding && row.docType !== '06',
   };
+  if (row.docType === '06') {
+    type R = { idNumber: string; name: string; address: string; reason: string; route?: string | null; destinationEstablishment?: string | null;
+      support?: { number: string; date: string; authorization: string | null } | null; lines: Array<{ code: string | null; description: string; qty: string }> };
+    return {
+      ...base, additionalInfo: [...issuerLegends(issuer, false), ...Object.entries((snap.additionalInfo ?? {}) as Record<string, string>).map(([name, value]) => ({ name, value }))],
+      waybill: {
+        departureAddress: snap.departureAddress, startDate: ddmmyyyy(snap.startDate), endDate: ddmmyyyy(snap.endDate),
+        carrier: { name: snap.carrier.legalName, idNumber: snap.carrier.idNumber, plate: snap.carrier.plate },
+        recipients: (snap.recipients as R[]).map((r) => ({
+          ...r, support: r.support ? { ...r.support, date: ddmmyyyy(r.support.date) } : null,
+          lines: r.lines.map((l) => ({ code: l.code ?? '', description: l.description, qty: dec(l.qty).toString() })),
+        })),
+      },
+    };
+  }
   if (isWithholding) {
     const support = snap.supportDocument ?? {};
     return {
-      ...base, fiscalPeriod: snap.fiscalPeriod,
-      supportDocument: { label: 'FACTURA', number: support.number, date: support.date ? ddmmyyyy(support.date) : '' },
+      ...base, fiscalPeriod: snap.fiscalPeriod, additionalInfo: issuerLegends(issuer, false),
+      supportDocument: { label: support.docType === '03' ? 'LIQUIDACIÓN DE COMPRA' : 'FACTURA', number: support.number, date: support.date ? ddmmyyyy(support.date) : '' },
       withholdings: (snap.withholdings as Tax[]).map((w) => ({
         tax: w.kind === 'withholding_vat' ? 'IVA' : 'RENTA', code: String((w.locData.sri as { codigoRetencion?: string } | undefined)?.codigoRetencion ?? w.code),
         base: m2(w.base), rate: dec(w.rate).toString(), amount: m2(w.amount),
@@ -66,7 +89,7 @@ export function buildRideRecord(row: Row, issuer: Issuer): Record<string, unknow
     summary: [...vatSummary(snap.taxes as Tax[], snap.subtotal), { label: 'DESCUENTO', amount: m2(snap.discount ?? 0) }],
     payments: (snap.payments as Array<{ method: string; amount: string; termDays: number }>).map((p) => ({ label: PAYMENT_LABEL[p.method] ?? p.method, amount: m2(p.amount), termDays: p.termDays })),
     modifies: snap.modifies ? { label: 'FACTURA', number: snap.modifies.number, date: ddmmyyyy(snap.modifies.date) } : null,
-    reason: snap.reason, additionalInfo: Object.entries((snap.additionalInfo ?? {}) as Record<string, string>).map(([name, value]) => ({ name, value })),
+    reason: snap.reason, additionalInfo: [...issuerLegends(issuer, true), ...Object.entries((snap.additionalInfo ?? {}) as Record<string, string>).map(([name, value]) => ({ name, value }))],
   };
 }
 
@@ -104,12 +127,29 @@ export const RIDE_TEMPLATE = `<div class="ride">
     {{#if record.modifies}}<p><b>Comprobante que se modifica:</b> {{record.modifies.label}} {{record.modifies.number}} &nbsp; <b>Fecha:</b> {{record.modifies.date}}</p>
     <p><b>Razón de modificación:</b> {{record.reason}}</p>{{/if}}
   </section>
-  {{#if record.isWithholding}}
+  {{#if record.isWaybill}}
+  <section class="box">
+    <p><b>Punto de partida:</b> {{record.waybill.departureAddress}}</p>
+    <p><b>Transportista:</b> {{record.waybill.carrier.name}} &nbsp; <b>RUC/CI:</b> {{record.waybill.carrier.idNumber}} &nbsp; <b>Placa:</b> {{record.waybill.carrier.plate}}</p>
+    <p><b>Inicio del transporte:</b> {{record.waybill.startDate}} &nbsp; <b>Fin del transporte:</b> {{record.waybill.endDate}}</p>
+  </section>
+  {{#each record.waybill.recipients}}
+  <section class="box">
+    <p><b>Destinatario:</b> {{name}} &nbsp; <b>Identificación:</b> {{idNumber}}</p>
+    <p><b>Dirección:</b> {{address}} &nbsp; <b>Motivo del traslado:</b> {{reason}}{{#if route}} &nbsp; <b>Ruta:</b> {{route}}{{/if}}{{#if destinationEstablishment}} &nbsp; <b>Establecimiento destino:</b> {{destinationEstablishment}}{{/if}}</p>
+    {{#if support}}<p><b>Comprobante de venta:</b> FACTURA {{support.number}} &nbsp; <b>Fecha:</b> {{support.date}}</p>{{#if support.authorization}}<p class="mono"><b>Autorización:</b> {{support.authorization}}</p>{{/if}}{{/if}}
+    <table><thead><tr><th class="r">Cantidad</th><th>Código</th><th>Descripción</th></tr></thead>
+    <tbody>{{#each lines}}<tr><td class="r">{{qty}}</td><td>{{code}}</td><td>{{description}}</td></tr>{{/each}}</tbody></table>
+  </section>
+  {{/each}}
+  {{#if record.additionalInfo.length}}<div class="box"><p class="strong">Información adicional</p>{{#each record.additionalInfo}}<p><b>{{name}}:</b> {{value}}</p>{{/each}}</div>{{/if}}
+  {{else if record.isWithholding}}
   <table>
     <thead><tr><th>Comprobante</th><th>Número</th><th>Fecha emisión</th><th>Ejercicio fiscal</th><th>Impuesto</th><th>Código</th><th class="r">Base imponible</th><th class="r">% Retención</th><th class="r">Valor retenido</th></tr></thead>
     <tbody>{{#each record.withholdings}}<tr><td>{{../record.supportDocument.label}}</td><td>{{../record.supportDocument.number}}</td><td>{{../record.supportDocument.date}}</td><td>{{../record.fiscalPeriod}}</td><td>{{tax}}</td><td>{{code}}</td><td class="r">{{base}}</td><td class="r">{{rate}}</td><td class="r">{{amount}}</td></tr>{{/each}}</tbody>
   </table>
   <p class="total">TOTAL RETENIDO: {{record.total}}</p>
+  {{#if record.additionalInfo.length}}<div class="box"><p class="strong">Información adicional</p>{{#each record.additionalInfo}}<p><b>{{name}}:</b> {{value}}</p>{{/each}}</div>{{/if}}
   {{else}}
   <table>
     <thead><tr><th>Código</th><th class="r">Cant.</th><th>Descripción</th><th class="r">P. unitario</th><th class="r">Descuento</th><th class="r">Precio total</th></tr></thead>

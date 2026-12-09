@@ -2,8 +2,8 @@ import { Injectable, type OnModuleInit } from '@nestjs/common';
 import { and, asc, desc, eq, gt, inArray, sql, type SQL } from 'drizzle-orm';
 import { coreTables, EntityHooks, EntityRegistry, EventBus } from '@erp/core';
 import { dec, Decimal, DomainError, newId, notFound } from '@erp/kernel';
-import { CreditNoteIssued, SALES_ENTITIES, SalesInvoiceIssued, SalesInvoiceVoided } from '../contracts/index.js';
-import { creditNote, creditNoteLine, creditNoteTax, deliveryLine, invoice, invoiceLine, invoiceTax, orderLine, type PaymentMethod } from '../infrastructure/schema.js';
+import { CreditNoteIssued, DebitNoteIssued, DebitNoteVoided, SALES_ENTITIES, SalesInvoiceIssued, SalesInvoiceVoided } from '../contracts/index.js';
+import { creditNote, creditNoteLine, creditNoteTax, debitNote, debitNoteLine, debitNoteTax, deliveryLine, invoice, invoiceLine, invoiceTax, orderLine, type PaymentMethod } from '../infrastructure/schema.js';
 import { SalesCommon } from './common.service.js';
 import { SalesOrdersService } from './orders.service.js';
 
@@ -19,6 +19,13 @@ export interface InvoiceInput {
   notes?: string | null;
   custom?: Record<string, unknown>;
   lines: Array<{ productId?: string | null; description?: string | null; uomId?: string | null; qty: string; unitPrice?: string | null; discountPct?: string | null; taxIds?: string[] | null; orderLineId?: string | null; deliveryLineId?: string | null }>;
+}
+export interface DebitNoteInput {
+  invoiceId: string;
+  docDate: string;
+  reason: string;
+  /** taxIds default to the VAT of the invoice (a charge follows the tax treatment of the sale it modifies) */
+  lines: Array<{ description: string; amount: string; taxIds?: string[] | null }>;
 }
 export interface CreditNoteInput {
   invoiceId: string;
@@ -39,6 +46,11 @@ export class SalesInvoicesService implements OnModuleInit {
       fields: [{ key: 'number', label: 'Número', type: 'text' }, { key: 'total', label: 'Total', type: 'money' }, { key: 'customerName', label: 'Cliente', type: 'text' },
         { key: 'paymentMethod', label: 'Forma de pago', type: 'select', options: ['cash', 'transfer', 'check', 'card', 'credit', 'other'].map((v) => ({ value: v, label: v })) }],
       load: async (id) => this.getInvoice(id).catch(() => null), title: (r) => `Factura ${r.number ?? 'borrador'} · ${r.customerName ?? ''}`, link: (id) => `/sales/invoices?id=${id}`,
+    });
+    this.entities.register({
+      entity: SALES_ENTITIES.debitNote, moduleCode: 'sales', label: 'Nota de débito', readPermission: 'sales.invoice.read', writePermission: 'sales.invoice.write',
+      fields: [{ key: 'number', label: 'Número', type: 'text' }, { key: 'total', label: 'Total', type: 'money' }, { key: 'reason', label: 'Motivo', type: 'text' }],
+      load: async (id) => this.getDebitNote(id).catch(() => null), title: (r) => `Nota de débito ${r.number ?? ''}`, link: (id) => `/sales/debit-notes?id=${id}`,
     });
     this.entities.register({
       entity: SALES_ENTITIES.creditNote, moduleCode: 'sales', label: 'Nota de crédito', readPermission: 'sales.invoice.read', writePermission: 'sales.invoice.write',
@@ -184,7 +196,9 @@ export class SalesInvoicesService implements OnModuleInit {
     const inv = await this.getInvoice(id);
     await this.c.assertScope('sales.invoice.post', { branchId: inv.branchId });
     if (inv.status !== 'posted') throw new DomainError('NOT_POSTED', 'Solo se anulan facturas emitidas', 'business_rule');
-    if (dec(inv.paidAmount).greaterThan(0) || dec(inv.creditedAmount).greaterThan(0)) throw new DomainError('INVOICE_HAS_MOVEMENTS', 'La factura tiene cobros o notas de crédito; anúlelos primero', 'business_rule');
+    if (dec(inv.paidAmount).greaterThan(0) || dec(inv.creditedAmount).greaterThan(0) || dec(inv.debitedAmount).greaterThan(0)) {
+      throw new DomainError('INVOICE_HAS_MOVEMENTS', 'La factura tiene cobros, notas de crédito o de débito; anúlelos primero', 'business_rule');
+    }
     const today = await this.c.today();
     await (await this.c.inventory()).reverseSource(SALES_ENTITIES.invoice, id, today > inv.docDate ? today : inv.docDate, 'delivery_void');
     for (const l of inv.lines) {
@@ -195,6 +209,98 @@ export class SalesInvoicesService implements OnModuleInit {
     if (inv.orderId) await this.orders.refreshStatus(inv.orderId);
     await this.events.publish(SalesInvoiceVoided, { aggregateId: id, payload: { invoiceId: id, number: inv.number!, reason } });
     return this.getInvoice(id);
+  }
+
+  // ---------- debit notes ----------
+  listDebitNotes(q: { invoiceId?: string } = {}) {
+    const conds: SQL[] = [eq(debitNote.companyId, this.db.companyId)];
+    if (q.invoiceId) conds.push(eq(debitNote.invoiceId, q.invoiceId));
+    return this.db.q.select({ id: debitNote.id, number: debitNote.number, docDate: debitNote.docDate, status: debitNote.status, total: debitNote.total, reason: debitNote.reason,
+      invoiceId: debitNote.invoiceId, invoiceNumber: invoice.number, customerName: coreTables.party.legalName })
+      .from(debitNote).innerJoin(coreTables.party, eq(coreTables.party.id, debitNote.customerId)).innerJoin(invoice, eq(invoice.id, debitNote.invoiceId))
+      .where(and(...conds)).orderBy(desc(debitNote.id)).limit(300);
+  }
+
+  async getDebitNote(id: string) {
+    const [h] = await this.db.q.select({ n: debitNote, customerName: coreTables.party.legalName, invoiceNumber: invoice.number }).from(debitNote)
+      .innerJoin(coreTables.party, eq(coreTables.party.id, debitNote.customerId)).innerJoin(invoice, eq(invoice.id, debitNote.invoiceId)).where(eq(debitNote.id, id));
+    if (!h) throw notFound('Nota de débito', id);
+    const lines = await this.db.q.select().from(debitNoteLine).where(eq(debitNoteLine.debitNoteId, id)).orderBy(asc(debitNoteLine.sortOrder));
+    const taxes = await this.db.q.select().from(debitNoteTax).where(eq(debitNoteTax.debitNoteId, id));
+    return { ...h.n, customerName: h.customerName, invoiceNumber: h.invoiceNumber, lines, taxes: taxes.filter((t) => !t.lineId), lineTaxes: taxes.filter((t) => t.lineId) };
+  }
+
+  /**
+   * Issues a debit note on an invoice (interest for late payment, collection costs, price corrections). It raises the
+   * invoice balance, so it is collected and aged together with the invoice it modifies.
+   */
+  async issueDebitNote(input: DebitNoteInput) {
+    const inv = await this.getInvoice(input.invoiceId);
+    await this.c.assertScope('sales.invoice.post', { branchId: inv.branchId });
+    if (inv.status !== 'posted') throw new DomainError('NOT_POSTED', 'Solo se emiten notas de débito sobre facturas emitidas', 'business_rule');
+    if (!input.lines.length) throw new DomainError('VALIDATION', 'Agregue al menos un cargo', 'validation');
+    if (input.docDate < inv.docDate) throw new DomainError('VALIDATION', 'La nota de débito no puede ser anterior a la factura', 'validation', { issues: [{ path: 'docDate', message: 'Anterior a la factura' }] });
+    const invoiceVat = [...new Set(inv.lines.flatMap((l) => l.taxIds))];
+    const priced = await this.c.price(input.lines.map((l) => ({ qty: '1', unitPrice: l.amount, discountPct: '0', taxIds: l.taxIds ?? invoiceVat.slice(0, 1) })));
+    const id = newId();
+    await this.ensureNumbering(SALES_ENTITIES.debitNote);
+    const number = await this.c.nextNumber(SALES_ENTITIES.debitNote, inv.branchId, input.docDate);
+    const total = dec(priced.totals.total);
+    await this.db.q.insert(debitNote).values({
+      id, companyId: this.db.companyId, branchId: inv.branchId, invoiceId: inv.id, customerId: inv.customerId, docDate: input.docDate, reason: input.reason, currency: inv.currency,
+      subtotal: priced.totals.subtotal, taxTotal: priced.totals.taxTotal, total: priced.totals.total, createdBy: this.db.ctx.userId, updatedBy: this.db.ctx.userId,
+    });
+    const lineIds = input.lines.map(() => newId());
+    await this.db.q.insert(debitNoteLine).values(input.lines.map((l, i) => ({
+      id: lineIds[i]!, companyId: this.db.companyId, debitNoteId: id, sortOrder: i, description: l.description, amount: l.amount,
+      taxIds: l.taxIds ?? invoiceVat.slice(0, 1), subtotal: priced.lines[i]!.subtotal, taxAmount: priced.lines[i]!.taxTotal, total: priced.lines[i]!.total,
+    })));
+    const taxRows = [...priced.lines.flatMap((r, i) => r.taxes.map((t) => ({ ...t, lineId: lineIds[i]! as string | null }))), ...priced.totals.taxes.map((t) => ({ ...t, lineId: null }))];
+    if (taxRows.length) await this.db.q.insert(debitNoteTax).values(taxRows.map((t) => ({ id: newId(), companyId: this.db.companyId, debitNoteId: id, lineId: t.lineId, taxId: t.taxId, code: t.code, rate: t.rate, base: t.base, amount: t.amount })));
+    await this.moveInvoiceBalance(inv.id, total);
+    await this.db.q.update(debitNote).set({ status: 'posted', number, postedAt: new Date().toISOString(), postedBy: this.db.ctx.userId }).where(eq(debitNote.id, id));
+
+    const dn = await this.getDebitNote(id);
+    const snapshot = await this.c.snapshot({
+      kind: 'debit_note', documentId: id, number, date: input.docDate, dueDate: inv.dueDate, currency: inv.currency, branchId: inv.branchId, customerId: inv.customerId,
+      subtotal: dn.subtotal, discount: '0', taxTotal: dn.taxTotal, total: dn.total, paymentMethod: inv.paymentMethod, paymentTermsDays: inv.paymentTermsDays,
+      lines: dn.lines.map((l) => ({ id: l.id, productId: null, code: null, description: l.description, qty: '1', unitPrice: l.amount, discount: '0', subtotal: l.subtotal })),
+      lineTaxes: [...dn.lineTaxes, ...dn.taxes], modifies: { documentId: inv.id, number: inv.number!, date: inv.docDate }, reason: input.reason,
+    });
+    await this.events.publish(DebitNoteIssued, { aggregateId: id, payload: { debitNoteId: id, invoiceId: inv.id, customerId: inv.customerId, snapshot } });
+    return dn;
+  }
+
+  /** Voids a debit note while its charge is still unpaid (the invoice balance must cover it). */
+  async voidDebitNote(id: string, reason: string) {
+    const dn = await this.getDebitNote(id);
+    await this.c.assertScope('sales.invoice.post', { branchId: dn.branchId });
+    if (dn.status !== 'posted') throw new DomainError('NOT_POSTED', 'Solo se anulan notas de débito emitidas', 'business_rule');
+    const inv = await this.getInvoice(dn.invoiceId);
+    if (dec(inv.balance).lessThan(dn.total)) throw new DomainError('DEBIT_NOTE_COLLECTED', 'La nota de débito ya fue cobrada; anule primero el cobro', 'business_rule');
+    await this.moveInvoiceBalance(inv.id, dec(dn.total).negated());
+    await this.db.q.update(debitNote).set({ status: 'voided', voidedAt: new Date().toISOString(), voidedBy: this.db.ctx.userId, voidReason: reason }).where(eq(debitNote.id, id));
+    await this.events.publish(DebitNoteVoided, { aggregateId: id, payload: { debitNoteId: id, invoiceId: inv.id, number: dn.number!, reason } });
+    return this.getDebitNote(id);
+  }
+
+  private async moveInvoiceBalance(invoiceId: string, delta: Decimal) {
+    const inv = await this.getInvoice(invoiceId);
+    const debited = dec(inv.debitedAmount).plus(delta);
+    const balance = dec(inv.balance).plus(delta);
+    const settled = dec(inv.paidAmount).plus(inv.creditedAmount);
+    await this.db.q.update(invoice).set({ debitedAmount: debited.toString(), balance: balance.toString(),
+      paymentStatus: balance.lessThanOrEqualTo(0) ? 'paid' : settled.greaterThan(0) ? 'partial' : 'open' }).where(eq(invoice.id, invoiceId));
+  }
+
+  /** Fiscal series per branch for documents added after the company was created (idempotent). */
+  private async ensureNumbering(entity: string) {
+    if (await this.c.numbering.typeForEntity(entity)) return;
+    const t = await this.c.numbering.createType({ entity, code: 'VEN-ND', name: 'Nota de débito' });
+    const branches = await this.db.q.select().from(coreTables.branch).where(eq(coreTables.branch.companyId, this.db.companyId));
+    for (const b of branches.filter((x) => !x.deletedAt)) {
+      await this.c.numbering.createSeries(t.id, { code: `${b.code}-001`, branchId: b.id, emissionPoint: '001', pattern: '{branch}-{point}-{seq:9}', isDefault: true, gapless: true });
+    }
   }
 
   // ---------- credit notes ----------

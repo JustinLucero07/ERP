@@ -1,0 +1,24 @@
+# SITE_ADDRESS: the domain (erp.example.com → automatic HTTPS) or ":80" (plain HTTP on the IP, for tests).
+{
+	email {$ACME_EMAIL}
+}
+
+{$SITE_ADDRESS} {
+	encode zstd gzip
+	request_body {
+		max_size {$MAX_UPLOAD_MB}MB
+	}
+	header {
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+		X-Frame-Options SAMEORIGIN
+		-Server
+	}
+	# the API on the same origin: the refresh cookie (path /api/v1/auth) works without CORS, uploads skip the web server
+	handle /api/* {
+		reverse_proxy api:3001
+	}
+	handle {
+		reverse_proxy web:3000
+	}
+}

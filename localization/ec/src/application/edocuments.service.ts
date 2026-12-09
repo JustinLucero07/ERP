@@ -1,20 +1,25 @@
 import { randomInt } from 'node:crypto';
 import { Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 import { and, desc, eq, ilike, or, sql, type SQL } from 'drizzle-orm';
-import { DbService, EntityRegistry, MailService, ParametersService, TemplatesService } from '@erp/core';
+import { DbService, EntityRegistry, MailService, ParametersService, PortRegistryService, TemplatesService } from '@erp/core';
+import { InventoryPortToken } from '@erp/inventory/contracts';
 import { dec, DomainError, newId, notFound } from '@erp/kernel';
-import type { WithholdingSnapshot } from '@erp/purchasing/contracts';
+import type { PurchaseSettlementSnapshot, WithholdingSnapshot } from '@erp/purchasing/contracts';
 import type { FiscalDocumentSnapshot } from '@erp/sales/contracts';
 import { buildAccessKey, splitNumber, SRI_DOC_TYPES } from '../sri/access-key.js';
-import { buildCreditNoteXml, buildInvoiceXml, buildWithholdingXml } from '../sri/documents.js';
+import { buildCreditNoteXml, buildDebitNoteXml, buildInvoiceXml, buildPurchaseSettlementXml, buildWaybillXml, buildWithholdingXml, type WaybillDocInput } from '../sri/documents.js';
+import { canAnnul, issueDateProblem } from '../sri/rules.js';
 import { signXades } from '../sri/signer.js';
 import { SriClient, SriUnavailableError, type SriMessageOut } from '../sri/soap.js';
-import { edocument, type EdocStatus, type SriMessage } from '../infrastructure/schema.js';
+import { edocument, type AnnulmentStatus, type EdocStatus, type SriMessage } from '../infrastructure/schema.js';
 import { EcContext } from './ec-context.service.js';
 import { buildRideRecord, RIDE_CSS, RIDE_TEMPLATE } from './ride.js';
 
 export const EC_ENTITY = 'ec.edocument';
-export const SOURCE = { invoice: 'sales.invoice', creditNote: 'sales.credit_note', withholding: 'purchasing.withholding' } as const;
+export const SOURCE = {
+  invoice: 'sales.invoice', creditNote: 'sales.credit_note', debitNote: 'sales.debit_note', withholding: 'purchasing.withholding',
+  purchaseSettlement: 'purchasing.purchase_settlement', waybill: 'ec.waybill',
+} as const;
 
 export type EdocRow = typeof edocument.$inferSelect;
 /** retry: the SRI was unreachable or is still processing; the caller (queue) should try again later. */
@@ -48,6 +53,7 @@ export class EdocumentsService implements OnModuleInit {
     private readonly entities: EntityRegistry,
     private readonly templates: TemplatesService,
     private readonly mail: MailService,
+    private readonly ports: PortRegistryService,
   ) {}
 
   onModuleInit(): void {
@@ -68,25 +74,71 @@ export class EdocumentsService implements OnModuleInit {
 
   // ---------- registration (sync subscribers) ----------
 
-  async registerSales(sourceEntity: typeof SOURCE.invoice | typeof SOURCE.creditNote, snap: FiscalDocumentSnapshot): Promise<EdocRow> {
-    const docType = sourceEntity === SOURCE.invoice ? SRI_DOC_TYPES.invoice : SRI_DOC_TYPES.creditNote;
+  async registerSales(sourceEntity: typeof SOURCE.invoice | typeof SOURCE.creditNote | typeof SOURCE.debitNote, snap: FiscalDocumentSnapshot): Promise<EdocRow> {
+    const docType = sourceEntity === SOURCE.invoice ? SRI_DOC_TYPES.invoice : sourceEntity === SOURCE.creditNote ? SRI_DOC_TYPES.creditNote : SRI_DOC_TYPES.debitNote;
+    const builder = docType === SRI_DOC_TYPES.invoice ? buildInvoiceXml : docType === SRI_DOC_TYPES.creditNote ? buildCreditNoteXml : buildDebitNoteXml;
     if (docType === SRI_DOC_TYPES.invoice && snap.customer.idType === 'final_consumer') {
       const max = await this.params.get<string | number>('ec.tax', 'final_consumer_max_invoice', snap.date);
       if (dec(snap.total).gt(dec(max))) {
         throw new DomainError('FINAL_CONSUMER_LIMIT', `Las facturas a consumidor final no pueden superar ${dec(max).toFixed(2)} ${snap.currency}; identifique al cliente`, 'business_rule', { max: String(max) });
       }
     }
-    if (docType === SRI_DOC_TYPES.creditNote && snap.customer.idType === 'final_consumer') {
-      throw new DomainError('FINAL_CONSUMER_CREDIT_NOTE', 'El SRI no admite notas de crédito a consumidor final', 'business_rule');
+    if (docType !== SRI_DOC_TYPES.invoice && snap.customer.idType === 'final_consumer') {
+      throw new DomainError('FINAL_CONSUMER_CREDIT_NOTE', `El SRI no admite notas de ${docType === SRI_DOC_TYPES.creditNote ? 'crédito' : 'débito'} a consumidor final`, 'business_rule');
     }
+    snap = await this.withAuxCodes(snap);
     return this.insert({
       docType, sourceEntity, sourceId: snap.documentId, number: snap.number, date: snap.date, total: snap.total,
       recipient: { idNumber: snap.customer.idNumber, name: snap.customer.legalName, email: snap.customer.email }, snapshot: snap,
-      build: (issuer, key, n) => (docType === SRI_DOC_TYPES.invoice ? buildInvoiceXml(issuer, snap, key, n) : buildCreditNoteXml(issuer, snap, key, n)),
+      build: (issuer, key, n) => builder(issuer, snap, key, n),
     });
   }
 
-  registerWithholding(snap: WithholdingSnapshot): Promise<EdocRow> {
+  /**
+   * codigoAuxiliar from the product's custom field "sri_aux_code" (mandatory codes for construction materials and
+   * commercial transport, ficha 2.34 anexos 23 y 25). Without inventory the lines are left as they are.
+   */
+  private async withAuxCodes<T extends { lines: Array<{ productId?: string | null; auxCode?: string | null }> }>(snap: T): Promise<T> {
+    const ids = [...new Set(snap.lines.map((l) => l.productId).filter((x): x is string => Boolean(x)))];
+    if (!ids.length) return snap;
+    let products: Array<{ id: string; custom: Record<string, unknown> }>;
+    try {
+      products = await (await this.ports.resolve(InventoryPortToken)).getProducts(ids);
+    } catch {
+      return snap;
+    }
+    const aux = (id?: string | null) => {
+      const v = products.find((p) => p.id === id)?.custom.sri_aux_code;
+      return typeof v === 'string' && v.trim() ? v.trim() : null;
+    };
+    return { ...snap, lines: snap.lines.map((l) => ({ ...l, auxCode: l.auxCode ?? aux(l.productId) })) };
+  }
+
+  async registerPurchaseSettlement(snap: PurchaseSettlementSnapshot): Promise<EdocRow> {
+    snap = await this.withAuxCodes(snap);
+    return this.insert({
+      docType: SRI_DOC_TYPES.liquidation, sourceEntity: SOURCE.purchaseSettlement, sourceId: snap.invoiceId, number: snap.number, date: snap.date, total: snap.total,
+      recipient: { idNumber: snap.supplier.idNumber, name: snap.supplier.legalName, email: snap.supplier.email }, snapshot: snap,
+      build: (issuer, key, n) => buildPurchaseSettlementXml(issuer, snap, key, n),
+    });
+  }
+
+  /** Guía de remisión (its own document of the localization, see WaybillsService). */
+  registerWaybill(waybillId: string, doc: WaybillDocInput & { recipientName: string; recipientIdNumber: string }): Promise<EdocRow> {
+    return this.insert({
+      docType: SRI_DOC_TYPES.waybill, sourceEntity: SOURCE.waybill, sourceId: waybillId, number: doc.number, date: doc.date, total: '0',
+      recipient: { idNumber: doc.recipientIdNumber, name: doc.recipientName, email: null }, snapshot: doc,
+      build: (issuer, key, n) => buildWaybillXml(issuer, doc, key, n),
+    });
+  }
+
+  async registerWithholding(snap: WithholdingSnapshot): Promise<EdocRow> {
+    if (snap.supportDocument.docType === '03' && !snap.supportDocument.authorization) {
+      // the supporting liquidación de compra is our own electronic document: its access key is its authorization number
+      const [lc] = await this.db.q.select({ accessKey: edocument.accessKey }).from(edocument)
+        .where(and(eq(edocument.companyId, this.db.companyId), eq(edocument.sourceEntity, SOURCE.purchaseSettlement), eq(edocument.sourceId, snap.invoiceId)));
+      if (lc) snap = { ...snap, supportDocument: { ...snap.supportDocument, authorization: lc.accessKey } };
+    }
     return this.insert({
       docType: SRI_DOC_TYPES.withholding, sourceEntity: SOURCE.withholding, sourceId: snap.invoiceId, number: snap.number, date: snap.date, total: snap.total,
       recipient: { idNumber: snap.supplier.idNumber, name: snap.supplier.legalName, email: snap.supplier.email }, snapshot: snap,
@@ -100,6 +152,8 @@ export class EdocumentsService implements OnModuleInit {
     build: (issuer: Awaited<ReturnType<EcContext['issuer']>>, key: string, n: ReturnType<typeof splitNumber>) => string;
   }): Promise<EdocRow> {
     const issuer = await this.ec.issuer();
+    const dateProblem = issueDateProblem(p.date, await this.ec.today(), { production: issuer.environment === '2', maxBackdateDays: (await this.ec.settings()).maxBackdateDays });
+    if (dateProblem) throw new DomainError('EDOC_ISSUE_DATE', dateProblem, 'business_rule', { date: p.date });
     let key: string, xml: string;
     try {
       const n = splitNumber(p.number);
@@ -263,6 +317,13 @@ export class EdocumentsService implements OnModuleInit {
   /** Default editable RIDE template (seeded with the company; recreated here if someone deleted every RIDE template). */
   async ensureRideTemplate(opts: { sameTransaction?: boolean } = {}) {
     const existing = await this.templates.defaultFor(EC_ENTITY);
+    // the seeded template, never edited by the company (version 1), is upgraded to the current one (new document types)
+    if (existing && existing.code === 'RIDE' && existing.version === 1 && !existing.content.includes('isWaybill')) {
+      const upgrade = () => this.templates.update(existing.id, { content: RIDE_TEMPLATE, css: RIDE_CSS, version: existing.version });
+      if (opts.sameTransaction) await upgrade();
+      else await this.db.runIsolated(this.db.ctx, upgrade).catch(() => undefined);
+      return (await this.templates.defaultFor(EC_ENTITY)) ?? existing;
+    }
     if (existing) return existing;
     const create = () => this.templates.create({ entity: EC_ENTITY, code: 'RIDE', name: 'RIDE (comprobante electrónico)', content: RIDE_TEMPLATE, css: RIDE_CSS, isDefault: true });
     if (opts.sameTransaction) await create();
@@ -275,8 +336,9 @@ export class EdocumentsService implements OnModuleInit {
 
   // ---------- queries ----------
 
-  async list(q: { status?: string; docType?: string; search?: string; sourceEntity?: string; sourceId?: string; limit?: number }) {
+  async list(q: { status?: string; docType?: string; search?: string; sourceEntity?: string; sourceId?: string; annulment?: string; limit?: number }) {
     const conds: SQL[] = [eq(edocument.companyId, this.db.companyId)];
+    if (q.annulment) conds.push(eq(edocument.annulmentStatus, q.annulment as AnnulmentStatus));
     if (q.status) conds.push(eq(edocument.status, q.status as EdocStatus));
     if (q.docType) conds.push(eq(edocument.docType, q.docType));
     if (q.sourceEntity) conds.push(eq(edocument.sourceEntity, q.sourceEntity));
@@ -290,7 +352,7 @@ export class EdocumentsService implements OnModuleInit {
       issueDate: edocument.issueDate, accessKey: edocument.accessKey, environment: edocument.environment, status: edocument.status,
       recipientIdNumber: edocument.recipientIdNumber, recipientName: edocument.recipientName, recipientEmail: edocument.recipientEmail, total: edocument.total,
       authorizationNumber: edocument.authorizationNumber, authorizedAt: edocument.authorizedAt, attempts: edocument.attempts, emailedAt: edocument.emailedAt,
-      sourceVoidedAt: edocument.sourceVoidedAt, lastMessage: sql<string | null>`${edocument.messages} -> -1 ->> 'message'`,
+      sourceVoidedAt: edocument.sourceVoidedAt, annulmentStatus: edocument.annulmentStatus, annulmentDeadline: edocument.annulmentDeadline, lastMessage: sql<string | null>`${edocument.messages} -> -1 ->> 'message'`,
     }).from(edocument).where(and(...conds)).orderBy(desc(edocument.issueDate), desc(edocument.createdAt)).limit(Math.min(q.limit ?? 200, 500));
     return rows;
   }
@@ -310,14 +372,34 @@ export class EdocumentsService implements OnModuleInit {
     const [row] = await this.db.q.select().from(edocument)
       .where(and(eq(edocument.companyId, this.db.companyId), eq(edocument.sourceEntity, sourceEntity), eq(edocument.sourceId, sourceId)));
     if (!row) return;
-    const note: SriMessage = {
-      at: now(), stage: 'validation', type: 'ADVERTENCIA',
-      message: row.status === 'authorized'
-        ? `Documento anulado en el ERP (${reason}). Solicite la anulación del comprobante autorizado en el portal del SRI.`
-        : `Documento anulado en el ERP (${reason}). No se enviará al SRI.`,
-    };
-    await this.db.q.update(edocument).set({ sourceVoidedAt: now(), messages: sql`${edocument.messages} || ${JSON.stringify([note])}::jsonb`, updatedAt: now() })
+    // an authorized document only disappears through the SRI's annulment: check the legal rules before the ERP voids it
+    let annulment: Partial<EdocRow> = {};
+    let text = `Documento anulado en el ERP (${reason}). No se enviará al SRI.`;
+    if (row.status === 'authorized' || row.status === 'sent') {
+      const snap = row.snapshot as { customer?: { idType?: string }; supplier?: { idType?: string } };
+      const check = canAnnul({ docType: row.docType, issueDate: row.issueDate, recipientIdNumber: row.recipientIdNumber,
+        recipientIdType: snap.customer?.idType ?? snap.supplier?.idType ?? null }, await this.ec.today());
+      if (!check.ok) throw new DomainError(check.code, check.message, 'business_rule', check.deadline ? { deadline: check.deadline } : {});
+      annulment = { annulmentStatus: 'pending', annulmentDeadline: check.deadline };
+      text = `Documento anulado en el ERP (${reason}). Solicite la anulación en SRI en Línea hasta el ${check.deadline}` +
+        (check.needsAcceptance ? '; el receptor debe aceptarla.' : '.') + ' Luego registre el resultado aquí.';
+    }
+    const note: SriMessage = { at: now(), stage: 'validation', type: 'ADVERTENCIA', message: text };
+    await this.db.q.update(edocument).set({ ...annulment, sourceVoidedAt: now(), messages: sql`${edocument.messages} || ${JSON.stringify([note])}::jsonb`, updatedAt: now() })
       .where(eq(edocument.id, row.id));
+  }
+
+  /** Outcome of the annulment requested in SRI en Línea (annulled, or rejected by the receiver). */
+  async resolveAnnulment(id: string, status: Exclude<AnnulmentStatus, 'pending'>, note: string | null) {
+    const row = await this.getRow(id);
+    if (row.annulmentStatus !== 'pending') throw new DomainError('NO_PENDING_ANNULMENT', 'El comprobante no tiene una anulación pendiente', 'business_rule');
+    const msgText = status === 'annulled' ? `Anulación confirmada en el SRI${note ? `: ${note}` : ''}`
+      : `El receptor rechazó la anulación${note ? `: ${note}` : ''}. El comprobante sigue vigente en el SRI: emita el documento que corresponda.`;
+    const [updated] = await this.db.q.update(edocument).set({
+      annulmentStatus: status, annulmentNote: note, annulmentAt: now(), updatedAt: now(), version: sql`${edocument.version} + 1`,
+      messages: sql`${edocument.messages} || ${JSON.stringify([{ at: now(), stage: 'validation', type: 'INFORMATIVO', message: msgText }])}::jsonb`,
+    }).where(eq(edocument.id, id)).returning();
+    return this.present(updated!);
   }
 
   private present(row: EdocRow) {

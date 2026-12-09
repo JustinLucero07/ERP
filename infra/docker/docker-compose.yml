@@ -1,0 +1,148 @@
+# Production stack. Installed and operated with ./install.sh and ./update.sh (see docs/manual/instalacion.md).
+#   docker compose -f infra/docker/docker-compose.yml --env-file .env up -d
+# Only Caddy publishes ports; every other service lives on the internal network.
+name: erp
+
+x-logging: &logging
+  driver: json-file
+  options: { max-size: "20m", max-file: "5" }
+
+x-app-env: &app-env
+  NODE_ENV: production
+  DATABASE_URL: postgres://erp_app:${DB_APP_PASSWORD}@postgres:5432/erp
+  DATABASE_OWNER_URL: postgres://erp:${DB_OWNER_PASSWORD}@postgres:5432/erp
+  APP_DB_PASSWORD: ${DB_APP_PASSWORD}
+  DATABASE_POOL_MAX: ${DATABASE_POOL_MAX:-20}
+  REDIS_URL: redis://:${VALKEY_PASSWORD}@valkey:6379
+  JWT_SECRET: ${JWT_SECRET}
+  SECRETS_KEY: ${SECRETS_KEY}
+  COOKIE_SECURE: ${COOKIE_SECURE:-true}
+  CORS_ORIGIN: ${PUBLIC_URL}
+  PORT: "3001"
+  LOG_LEVEL: ${LOG_LEVEL:-info}
+  STORAGE_DRIVER: s3
+  S3_ENDPOINT: http://seaweedfs:8333
+  S3_BUCKET: erp
+  S3_ACCESS_KEY: ${S3_ACCESS_KEY}
+  S3_SECRET_KEY: ${S3_SECRET_KEY}
+  MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-20}
+  GOTENBERG_URL: http://gotenberg:3000
+  WEBHOOKS_ALLOW_PRIVATE: "false"
+  SMTP_URL: ${SMTP_URL:-}
+  MAIL_FROM: ${MAIL_FROM:-ERP <no-reply@localhost>}
+  # empty = official SRI endpoints of the environment chosen by each company (pruebas / producción)
+  SRI_BASE_URL: ""
+  # RUC of whoever provides this installation as an invoicing service (SRI ficha 2.34, anexo 26); empty = in-house system
+  SRI_SOFTWARE_PROVIDER_RUC: ${SRI_SOFTWARE_PROVIDER_RUC:-}
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: erp                    # schema owner (migrations); the apps connect as erp_app, subject to row-level security
+      POSTGRES_PASSWORD: ${DB_OWNER_PASSWORD}
+      POSTGRES_DB: erp
+    volumes: ["pgdata:/var/lib/postgresql"]
+    shm_size: 256mb
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U erp -d erp"], interval: 5s, timeout: 3s, retries: 30 }
+    logging: *logging
+
+  valkey:
+    image: valkey/valkey:8-alpine
+    restart: unless-stopped
+    command: ["valkey-server", "--appendonly", "yes", "--requirepass", "${VALKEY_PASSWORD}"]
+    volumes: ["valkeydata:/data"]
+    healthcheck: { test: ["CMD-SHELL", "valkey-cli -a \"$$VALKEY_PASSWORD\" --no-auth-warning ping | grep -q PONG"], interval: 5s, timeout: 3s, retries: 30 }
+    environment: { VALKEY_PASSWORD: "${VALKEY_PASSWORD}" }
+    logging: *logging
+
+  # S3-compatible storage for attachments. To use an external S3, set the S3_* variables and remove this service.
+  seaweedfs:
+    image: chrislusf/seaweedfs:4.55
+    restart: unless-stopped
+    command: "server -dir=/data -s3 -s3.port=8333 -s3.config=/etc/seaweedfs/s3.json -master.volumeSizeLimitMB=1024 -volume.max=100"
+    volumes: ["s3data:/data", "../../secrets/s3.json:/etc/seaweedfs/s3.json:ro"]
+    logging: *logging
+
+  gotenberg:
+    image: gotenberg/gotenberg:8
+    restart: unless-stopped
+    command: ["gotenberg", "--api-timeout=60s", "--chromium-disable-javascript=true"]
+    logging: *logging
+
+  # applies pending migrations and exits; the API and the worker start only after it succeeded
+  migrate:
+    image: erp-server:${ERP_VERSION:-latest}
+    command: ["node", "--enable-source-maps", "api/dist/cli/migrate.js"]
+    environment: *app-env
+    depends_on: { postgres: { condition: service_healthy } }
+    restart: "no"
+    logging: *logging
+
+  api:
+    image: erp-server:${ERP_VERSION:-latest}
+    restart: unless-stopped
+    environment: *app-env
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      valkey: { condition: service_healthy }
+      seaweedfs: { condition: service_started }
+      gotenberg: { condition: service_started }
+    healthcheck: { test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3001/api/v1/health/ready || exit 1"], interval: 10s, timeout: 5s, retries: 12, start_period: 20s }
+    logging: *logging
+
+  worker:
+    image: erp-server:${ERP_VERSION:-latest}
+    restart: unless-stopped
+    command: ["node", "--enable-source-maps", "dist/main.js"]
+    environment: *app-env
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      valkey: { condition: service_healthy }
+    logging: *logging
+
+  web:
+    image: erp-web:${ERP_VERSION:-latest}
+    restart: unless-stopped
+    depends_on: { api: { condition: service_healthy } }
+    healthcheck: { test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/login >/dev/null || exit 1"], interval: 10s, timeout: 5s, retries: 12, start_period: 15s }
+    logging: *logging
+
+  # reverse proxy with automatic HTTPS (Let's Encrypt). Without a domain it serves plain HTTP on the server's IP.
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports: ["${HTTP_PORT:-80}:80", "${HTTPS_PORT:-443}:443"]
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:-:80}
+      ACME_EMAIL: ${ACME_EMAIL:-}
+      MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-20}
+    volumes: ["./Caddyfile:/etc/caddy/Caddyfile:ro", "caddydata:/data", "caddyconfig:/config"]
+    depends_on: { web: { condition: service_healthy } }
+    logging: *logging
+
+  # daily backups (database + attachments) and maintenance (monthly partitions of the audit log and the event outbox)
+  maintenance:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    entrypoint: ["sh", "/scripts/maintenance.sh"]
+    environment:
+      PGHOST: postgres
+      PGUSER: erp
+      PGPASSWORD: ${DB_OWNER_PASSWORD}
+      PGDATABASE: erp
+      BACKUP_HOUR: ${BACKUP_HOUR:-3}
+      BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-14}
+      BACKUP_OFFSITE_CMD: ${BACKUP_OFFSITE_CMD:-}
+      TZ: ${TZ:-America/Guayaquil}
+    volumes: ["../backup:/scripts:ro", "${BACKUP_DIR:-../../backups}:/backups", "s3data:/s3data:ro"]
+    depends_on: { postgres: { condition: service_healthy } }
+    logging: *logging
+
+volumes:
+  pgdata:
+  valkeydata:
+  s3data:
+  caddydata:
+  caddyconfig:
