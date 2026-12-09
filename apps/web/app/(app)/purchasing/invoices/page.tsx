@@ -24,7 +24,7 @@ import { useErrorText } from '@/lib/use-error-text';
 import { formatDate } from '@/lib/utils';
 
 interface Row { id: string; number: string | null; supplierNumber: string; docDate: string; dueDate: string; status: string; total: string; balance: string; paymentStatus: string; supplierName: string }
-interface Invoice { id: string; number: string | null; supplierId: string; supplierName: string; branchId: string; supplierNumber: string; authorization: string | null; docDate: string; dueDate: string; status: string; subtotal: string; taxTotal: string; total: string; balance: string; paymentStatus: string; voidReason: string | null;
+interface Invoice { id: string; number: string | null; docKind?: 'invoice' | 'purchase_settlement'; supplierId: string; supplierName: string; branchId: string; supplierNumber: string; authorization: string | null; docDate: string; dueDate: string; status: string; subtotal: string; taxTotal: string; total: string; balance: string; paymentStatus: string; voidReason: string | null;
   lines: Array<{ productId: string | null; description: string; uomId: string | null; qty: string; unitPrice: string; discountPct: string; taxId: string | null; receiptLineId: string | null; orderLineId: string | null; subtotal: string }>;
   taxes: Array<{ code: string; base: string; amount: string }>; withholdingNumber: string | null; withholdingTotal: string;
   withholdings: Array<{ taxId: string; code: string; kind: string; rate: string; base: string; amount: string }>; payments: Array<{ number: string; docDate: string; amount: string; voided: string | null }> }
@@ -64,7 +64,7 @@ function InvoiceSheet({ id, onClose, onSaved }: { id: string | null; onClose(): 
   const suppliers = useSuppliers();
   const branches = useQuery({ queryKey: ['branches'], queryFn: () => get<Branch[]>('/branches') });
   const doc = useQuery({ queryKey: ['invoice', id], queryFn: () => get<Invoice>(`/purchasing/invoices/${id}`), enabled: !!id });
-  const [h, setH] = useState({ supplierId: '', branchId: '', supplierNumber: '', authorization: '', docDate: today(), dueDate: '' });
+  const [h, setH] = useState({ docKind: 'invoice' as 'invoice' | 'purchase_settlement', supplierId: '', branchId: '', supplierNumber: '', authorization: '', docDate: today(), dueDate: '' });
   const [lines, setLines] = useState<PurchaseLine[]>([{ ...emptyPurchaseLine() }]);
   const [wh, setWh] = useState<Array<{ taxId: string; base: string }>>([]);
   const whTaxes = useQuery({ queryKey: ['taxes', 'withholding'], staleTime: 300_000,
@@ -76,7 +76,7 @@ function InvoiceSheet({ id, onClose, onSaved }: { id: string | null; onClose(): 
   const receipts = useQuery({ queryKey: ['receipts-to-invoice', h.supplierId], queryFn: () => get<Array<{ id: string; number: string; docDate: string; supplierName: string; total: string; status: string }>>('/purchasing/receipts', { status: 'posted' }), enabled: !id && !!h.supplierId });
   const d = doc.data;
   if (d && loaded !== `${d.id}:${d.status}:${d.total}`) {
-    setH({ supplierId: d.supplierId, branchId: d.branchId, supplierNumber: d.supplierNumber, authorization: d.authorization ?? '', docDate: d.docDate, dueDate: d.dueDate });
+    setH({ docKind: d.docKind ?? 'invoice', supplierId: d.supplierId, branchId: d.branchId, supplierNumber: d.supplierNumber, authorization: d.authorization ?? '', docDate: d.docDate, dueDate: d.dueDate });
     setLines(d.lines.map((l) => ({ productId: l.productId ?? '', label: l.description, description: l.description, uomId: l.uomId ?? '', uoms: l.uomId ? [{ uomId: l.uomId, code: '' }] : [],
       qty: String(Number(l.qty)), unitPrice: String(Number(l.unitPrice)), discountPct: Number(l.discountPct) ? String(Number(l.discountPct)) : '', taxId: l.taxId ?? '', receiptLineId: l.receiptLineId, orderLineId: l.orderLineId })));
     setWh(d.withholdings.map((w) => ({ taxId: w.taxId, base: '' })));
@@ -86,7 +86,7 @@ function InvoiceSheet({ id, onClose, onSaved }: { id: string | null; onClose(): 
   const draft = !d || d.status === 'draft';
   const refresh = async () => { await qc.invalidateQueries({ queryKey: ['invoices'] }); await qc.invalidateQueries({ queryKey: ['invoice', id] }); };
   const run = async (fn: () => Promise<unknown>) => { setError(null); try { await fn(); await refresh(); } catch (e) { setError(e instanceof ApiError ? errorText(e) : 'Error inesperado'); } };
-  const body = () => ({ ...h, authorization: h.authorization || null, dueDate: h.dueDate || null, lines: lines.filter((l) => l.productId || l.description).map(toApiPurchaseLine),
+  const body = () => ({ ...h, supplierNumber: h.docKind === 'purchase_settlement' ? null : h.supplierNumber, authorization: h.authorization || null, dueDate: h.dueDate || null, lines: lines.filter((l) => l.productId || l.description).map(toApiPurchaseLine),
     withholdings: wh.filter((w) => w.taxId).map((w) => ({ taxId: w.taxId, base: w.base || null })) });
   const fromReceipts = () => run(async () => {
     const r = await post<Invoice>('/purchasing/invoices/from-receipts', { receiptIds: picked, supplierNumber: h.supplierNumber, docDate: h.docDate, authorization: h.authorization || null });
@@ -109,13 +109,17 @@ function InvoiceSheet({ id, onClose, onSaved }: { id: string | null; onClose(): 
         : d?.status === 'posted' && can('purchasing.invoice.post') ? <VoidButton onVoid={(reason) => run(() => post(`/purchasing/invoices/${id}/void`, { reason }))} /> : undefined}>
       {error && <div className="mb-3"><Alert>{error}</Alert></div>}
       {warnings.length > 0 && <div className="mb-3"><Alert tone="warn">{warnings.join(' · ')}</Alert></div>}
-      {d?.withholdingNumber && <EdocPanel sourceId={d.id} />}
+      {(d?.withholdingNumber || (d?.docKind === 'purchase_settlement' && d.status !== 'draft')) && <EdocPanel sourceId={d.id} />}
       {d && <div className="mb-3 flex gap-2"><DocStatus status={d.status} />{d.status === 'posted' && <DocStatus status={d.paymentStatus} />}</div>}
       <fieldset disabled={!draft} className="flex flex-col gap-4">
         <div className="grid grid-cols-4 gap-3">
           <Field label="Proveedor" className="col-span-2">{(p) => <Select {...p} value={h.supplierId} onChange={(e) => setH({ ...h, supplierId: e.target.value })}><option value="">Seleccione…</option>{suppliers.data?.map((s) => <option key={s.id} value={s.id}>{s.legalName}</option>)}</Select>}</Field>
-          <Field label="N.º de factura del proveedor" hint="Ej.: 001-002-000004521">{(p) => <Input {...p} className="num" value={h.supplierNumber} onChange={(e) => setH({ ...h, supplierNumber: e.target.value })} />}</Field>
-          <Field label="Autorización (SRI)">{(p) => <Input {...p} className="num" value={h.authorization} onChange={(e) => setH({ ...h, authorization: e.target.value })} />}</Field>
+          <Field label="Documento" hint={h.docKind === 'purchase_settlement' ? 'La emite la empresa a quien vende sin RUC' : undefined}>{(p) => <Select {...p} value={h.docKind}
+            onChange={(e) => setH({ ...h, docKind: e.target.value as typeof h.docKind })}><option value="invoice">Factura del proveedor</option><option value="purchase_settlement">Liquidación de compra</option></Select>}</Field>
+          {h.docKind === 'invoice' ? <>
+            <Field label="N.º de factura del proveedor" hint="Ej.: 001-002-000004521">{(p) => <Input {...p} className="num" value={h.supplierNumber} onChange={(e) => setH({ ...h, supplierNumber: e.target.value })} />}</Field>
+            <Field label="Autorización (SRI)">{(p) => <Input {...p} className="num" value={h.authorization} onChange={(e) => setH({ ...h, authorization: e.target.value })} />}</Field>
+          </> : <p className="col-span-2 self-end pb-2 text-sm text-ink-soft">{d?.status === 'posted' ? <>Liquidación <span className="num">{d.supplierNumber}</span>, emitida por la empresa</> : 'Se numera con la serie de la sucursal al contabilizarla y se envía al SRI.'}</p>}
           <Field label="Emisión">{(p) => <Input {...p} type="date" value={h.docDate} onChange={(e) => setH({ ...h, docDate: e.target.value })} />}</Field>
           <Field label="Vencimiento" hint="Vacío = según el plazo del proveedor">{(p) => <Input {...p} type="date" value={h.dueDate} onChange={(e) => setH({ ...h, dueDate: e.target.value })} />}</Field>
           <Field label="Sucursal">{(p) => <Select {...p} value={h.branchId} onChange={(e) => setH({ ...h, branchId: e.target.value })}>{branches.data?.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</Select>}</Field>

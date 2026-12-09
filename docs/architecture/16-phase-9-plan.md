@@ -1,6 +1,6 @@
 # Fase 9 — Ecuador al día, mejoras, asistente con IA y acabado profesional
 
-> **Estado:** en construcción (9a).
+> **Estado:** 9a entregada, pendiente de revisión. 9b, 9c y 9d por construir.
 
 Normativa revisada el 2026-12-09 en las fuentes oficiales del SRI:
 - Ficha técnica de comprobantes electrónicos, esquema offline **v2.34** (27/07/2026).
@@ -45,25 +45,26 @@ Se divide en cuatro entregas, cada una con su aprobación.
 |---|---|
 | **ATS** | XML mensual según la ficha y `at.xsd`: compras con retenciones y formas de pago, ventas agrupadas por cliente y tipo de comprobante, ventas por establecimiento y comprobantes anulados. Se descarga en ZIP para cargarlo en el DIMM / SRI en Línea. Validado contra el XSD oficial en los tests. |
 | **RDEP** | XML anual por empleado (ingresos, aportes, deducciones, retenciones) según `RDEP.xsd`, y **Formulario 107** en PDF por empleado. |
-| **103 y 104** | Pantalla "Declaraciones" con los valores por casillero del período: retenciones en la fuente por código (103), ventas y compras por tarifa, retenciones de IVA y crédito tributario (104). Los casilleros salen de `loc_data` de cada impuesto, así que no quedan fijos en el código. Exportable a Excel. Sirve de apoyo: la declaración se presenta en SRI en Línea. |
+| **103 y 104** | Pestaña de la pantalla "Anexos y declaraciones" con los valores del mes: retenciones en la fuente por código del SRI (103), y ventas y compras por tarifa de IVA, más las retenciones de IVA efectuadas (104). Se agrupa por los códigos del SRI de cada impuesto (`loc_data`), sin números de casillero fijos. Es un apoyo: la declaración se presenta en SRI en Línea. |
 
 ### Entidades nuevas
 - `sales.debit_note` y `sales.debit_note_line`.
-- `logistics`: `loc_ec.waybill` (guía de remisión) y `loc_ec.waybill_recipient` / `loc_ec.waybill_line`, en la localización porque es un documento propio del SRI.
+- `loc_ec.waybill` (guía de remisión), `loc_ec.waybill_recipient` y `loc_ec.waybill_line`, en la localización porque es un documento propio del SRI.
 - `purchasing.supplier_invoice.doc_kind` (`invoice` | `purchase_settlement`).
-- `loc_ec.annulment` (seguimiento de anulaciones).
-- `loc_ec.filing` (ATS/RDEP generados: período, archivo, totales, quién y cuándo).
+- Seguimiento de anulaciones como columnas de `loc_ec.edocument` (`annulment_status`, `annulment_deadline`, `annulment_note`, `annulment_at`).
+- Puertos nuevos para que la localización lea datos sin tocar tablas ajenas: `PurchasingDataPort` (compras con impuestos y retenciones), `PayrollDataPort` (totales anuales por empleado) y `SalesPort.shipment()` (mercadería de un despacho o factura).
+- Los ATS/RDEP se generan bajo demanda (no se guardan): siempre reflejan los documentos vigentes.
 
 ### Endpoints
 - `GET|POST /sales/debit-notes`, `POST /sales/debit-notes/:id/issue|void`.
 - `GET|POST /ec/waybills`, `POST /ec/waybills/:id/issue|void`, `POST /ec/waybills/from-delivery/:id`.
 - Liquidaciones: los mismos endpoints de facturas de proveedor, con `docKind`.
 - `POST /ec/documents/:id/annulment` (solicitar, confirmar, rechazar).
-- `GET /ec/filings/ats?year&month`, `GET /ec/filings/rdep?year`, `GET /ec/filings/form107/:employeeId?year`, `GET /ec/filings/declarations?form=103|104&year&month`.
+- `GET /ec/filings/ats?year&month[&electronicSales]` (resumen) y `/ec/filings/ats/file` (ZIP), `GET /ec/filings/rdep?year` (vista previa) y `/ec/filings/rdep/file`, `GET /ec/filings/form107/:employeeId?year`, `GET /ec/filings/declarations?year&month`.
 
 ### Pantallas
 - Ventas → **Notas de débito**.
-- Facturación electrónica → **Guías de remisión**, **Anexos (ATS / RDEP)**, **Declaraciones (103 / 104)**.
+- Facturación electrónica → **Guías de remisión** y **Anexos y declaraciones** (pestañas ATS, 103/104, RDEP y 107). Botones *Nota de débito* y *Guía de remisión* en la factura, y *Guía de remisión* en el despacho.
 - Facturas de proveedor: opción "Liquidación de compra".
 - Comprobantes SRI: panel de anulación con el plazo.
 
@@ -87,3 +88,15 @@ Se divide en cuatro entregas, cada una con su aprobación.
 - Revisión de todas las pantallas: tipografía, espaciado, jerarquía, estados vacíos, de carga y de error, tablas, formularios, adaptación al celular y accesibilidad.
 - Login, inicio y RIDE/impresiones con acabado de producto.
 - Prueba de instalación con `install.sh --local` y luego en la KVM 2.
+
+## 9a — Cómo quedó y cómo se verificó
+
+- **Validación contra los XSD oficiales:** los seis comprobantes (factura 1.1.0, NC 1.1.0, ND 1.0.0, guía 1.1.0, liquidación 1.1.0,
+  retención 2.0.0), el ATS (`at.xsd`) y el RDEP (`RDEP.xsd`) se validan en los tests con los esquemas del SRI guardados en
+  `localization/ec/xsd/` (`xmllint-wasm`, sin depender de la máquina).
+- **Datos actualizados:** tabla de impuesto a la renta 2026 (Res. NAC-DGERCGC25-00000043) y retenciones de renta del catálogo ATS
+  del 06/08/2026 (312 → 2 %, 307 → 3 %, 3440 → 3 % y códigos nuevos 303A, 309, 311, 312A, 319, 322, 332G, 343A, 343B, 3482).
+  La migración actualiza también las empresas existentes; los documentos ya emitidos conservan su tasa.
+- **Plantilla RIDE:** se actualiza sola si la empresa nunca la editó (versión 1); si la personalizó, conserva la suya.
+- **Pendiente de confirmar con un contador:** si el ATS debe incluir las ventas electrónicas (opción en pantalla) y el formato
+  vigente del formulario 107 (el PDF muestra los valores por concepto, sin números de casillero).

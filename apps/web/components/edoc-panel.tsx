@@ -9,7 +9,7 @@ import { ApiError, openFile, post } from '@/lib/api';
 import { EDOC_STATUS, EDOC_TYPES, type Edoc, useEdocFor } from '@/lib/sales';
 import { useSession } from '@/lib/session';
 import { useErrorText } from '@/lib/use-error-text';
-import { formatDateTime } from '@/lib/utils';
+import { formatDate, formatDateTime } from '@/lib/utils';
 
 export function EdocBadge({ status }: { status: string }) {
   const s = EDOC_STATUS[status] ?? { label: status, tone: 'neutral' as const };
@@ -30,6 +30,8 @@ export function EdocActions({ doc, onChanged }: { doc: Edoc; onChanged?(): void 
     finally { setBusy(false); }
   };
   return (
+    <div className="flex flex-col gap-2">
+    {doc.annulmentStatus && <AnnulmentBox doc={doc} busy={busy} act={act} canManage={can('ec.document.manage')} />}
     <div className="flex flex-wrap gap-2">
       {doc.status !== 'authorized' && !doc.sourceVoidedAt && can('ec.document.manage') && (
         <Button size="sm" variant="secondary" disabled={busy} onClick={() => act(() => post(`/ec/documents/${doc.id}/process`, { resend: true }), 'Comprobante procesado; revise el estado')}>
@@ -40,6 +42,28 @@ export function EdocActions({ doc, onChanged }: { doc: Edoc; onChanged?(): void 
       <Button size="sm" variant="ghost" onClick={() => void openFile(`/ec/documents/${doc.id}/xml`, { download: `${doc.accessKey}.xml` })}><FileCode2 className="size-3.5" />XML</Button>
       {doc.status === 'authorized' && can('ec.document.manage') && doc.recipientEmail && (
         <Button size="sm" variant="ghost" disabled={busy} onClick={() => act(() => post(`/ec/documents/${doc.id}/email`, {}), `Enviado a ${doc.recipientEmail}`)}><Mail className="size-3.5" />Reenviar correo</Button>
+      )}
+    </div>
+    </div>
+  );
+}
+
+/**
+ * Annulment of an authorized document: the SRI has no web service for it, so the user requests it in SRI en Línea
+ * (until the 7th of the next month; credit/debit notes and withholdings need the receiver's acceptance) and records the outcome.
+ */
+function AnnulmentBox({ doc, busy, act, canManage }: { doc: Edoc; busy: boolean; act(fn: () => Promise<unknown>, msg: string): Promise<void>; canManage: boolean }) {
+  if (doc.annulmentStatus === 'annulled') return <p className="rounded-md border border-line bg-surface px-3 py-2 text-sm"><Badge tone="neutral">Anulado en el SRI</Badge> {doc.annulmentNote ?? ''}</p>;
+  if (doc.annulmentStatus === 'rejected') return <p className="rounded-md border border-warn/40 bg-warn/5 px-3 py-2 text-sm text-warn">El receptor rechazó la anulación: el comprobante sigue vigente en el SRI. {doc.annulmentNote ?? ''}</p>;
+  return (
+    <div className="rounded-md border border-warn/40 bg-warn/5 px-3 py-2">
+      <p className="text-sm font-medium">Anulación pendiente en el SRI</p>
+      <p className="mb-2 text-sm text-ink-soft">Solicítela en SRI en Línea → Facturación electrónica → Anulación de comprobantes, a más tardar el <span className="num font-medium">{doc.annulmentDeadline ? formatDate(doc.annulmentDeadline) : '—'}</span>{['04', '05', '07'].includes(doc.docType) ? '; el receptor debe aceptarla' : ''}. Luego registre el resultado.</p>
+      {canManage && (
+        <div className="flex gap-2">
+          <Button size="sm" variant="secondary" disabled={busy} onClick={() => act(() => post(`/ec/documents/${doc.id}/annulment`, { status: 'annulled' }), 'Anulación registrada')}>Anulación aceptada</Button>
+          <Button size="sm" variant="ghost" disabled={busy} onClick={() => act(() => post(`/ec/documents/${doc.id}/annulment`, { status: 'rejected' }), 'Rechazo registrado')}>El receptor la rechazó</Button>
+        </div>
       )}
     </div>
   );

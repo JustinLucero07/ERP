@@ -25,6 +25,16 @@ Flujo completo (cada paso es opcional según el tamaño de la empresa):
 **Compras → Cuentas por pagar:** saldo por proveedor y antigüedad (por vencer, 1–30, 31–60, 61–90, +90 días), con el detalle de
 cada factura. Exportable.
 
+## Liquidación de compra
+
+Cuando compra a una **persona sin RUC** (agricultor, artesano, extranjero sin residencia) usted emite el comprobante:
+
+1. **Facturas de proveedor → Nueva**, campo *Documento* = **Liquidación de compra**. El proveedor debe estar registrado con
+   cédula o pasaporte.
+2. Registre los productos o servicios y, si corresponde, la retención (p. ej. código 311).
+3. Al **contabilizar** recibe el número de la serie de la sucursal y se envía al SRI; la retención la cita como documento de
+   sustento automáticamente.
+
 ## Correcciones
 
 - Factura con error, ya contabilizada: **Anular** (reversa el asiento y la cuenta por pagar) y registrar la correcta.

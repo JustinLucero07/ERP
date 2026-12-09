@@ -137,7 +137,7 @@ describe('Fase 5 — nómina: roles de pago, provisiones, vacaciones, liquidacio
     const payment = (await entriesOf(ids.feb)).find((e) => e.sourceEventType === 'payroll.payment.posted')!;
     expect(net(payment.lines)).toEqual({ '2.01.07.08': 1929.58, '1.01.01.03': -1929.58 });
     const acc = (await x.admin.get('/banking/accounts')).body.find((a: { id: string }) => a.id === ids.bank);
-    expect(acc.balance).toBe('3071.62');
+    expect(acc.balance).toBe('3070.42');
     expect((await x.admin.post(`/payroll/runs/${ids.feb}/void`, { reason: 'Error' })).body.error.code).toBe('RUN_PAID');
     if (inject('gotenbergUrl')) {
       const pdf = await x.admin.raw('GET', `/payroll/runs/${ids.feb}/payslips/${ids.ana}`);

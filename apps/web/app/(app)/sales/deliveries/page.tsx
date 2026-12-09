@@ -1,6 +1,6 @@
 'use client';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useSearchParams } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useState } from 'react';
 import { VoidButton } from '@/components/doc-sheet';
 import { DocStatus } from '@/components/doc-status';
@@ -100,6 +100,7 @@ function NewDelivery({ orderId, onClose, onDone }: { orderId: string; onClose():
 
 function DeliverySheet({ id, onClose }: { id: string; onClose(): void }) {
   const { can } = useSession();
+  const router = useRouter();
   const qc = useQueryClient();
   const toast = useToast();
   const errorText = useErrorText();
@@ -112,7 +113,10 @@ function DeliverySheet({ id, onClose }: { id: string; onClose(): void }) {
   };
   return (
     <Sheet open onClose={onClose} wide title={`Despacho ${d.data?.number ?? ''}`} description={d.data ? `${d.data.customerName} · ${formatDate(d.data.docDate)}${d.data.voidReason ? ` · Anulado: ${d.data.voidReason}` : ''}` : undefined}
-      footer={d.data?.status === 'posted' && can('sales.delivery.post') ? <VoidButton onVoid={voidIt} /> : undefined}>
+      footer={d.data?.status === 'posted' ? <>
+        {can('ec.waybill.write') && <Button variant="secondary" onClick={() => router.push(`/ec/waybills?delivery=${id}`)}>Guía de remisión</Button>}
+        {can('sales.delivery.post') && <VoidButton onVoid={voidIt} />}
+      </> : undefined}>
       {error && <div className="mb-3"><Alert>{error}</Alert></div>}
       {!d.data ? <Spinner /> : (
         <>

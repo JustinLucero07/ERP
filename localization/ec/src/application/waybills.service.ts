@@ -2,7 +2,7 @@ import { Injectable, type OnModuleInit } from '@nestjs/common';
 import { and, asc, desc, eq, inArray, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
 import { coreTables, DbService, EntityRegistry, EventBus, NumberingService, PartiesService, PortRegistryService } from '@erp/core';
-import { DomainError, newId, notFound } from '@erp/kernel';
+import { dec, DomainError, newId, notFound } from '@erp/kernel';
 import { defineEvent } from '@erp/module-sdk';
 import { InventoryPortToken } from '@erp/inventory/contracts';
 import { SalesPortToken } from '@erp/sales/contracts';
@@ -112,7 +112,7 @@ export class WaybillsService implements OnModuleInit {
         partyId: customer.id, idNumber: customer.idNumber, name: customer.legalName, address: sh.shipTo ?? addr?.line1 ?? '', reason: 'Venta', support,
         lines: sh.lines.map((l) => {
           const p = products.find((x) => x.id === l.productId);
-          return { productId: l.productId, code: p?.code ?? null, auxCode: (p?.custom.sri_aux_code as string | undefined) ?? null, description: l.description ?? p?.name ?? 'Mercadería', qty: l.qty };
+          return { productId: l.productId, code: p?.code ?? null, auxCode: (p?.custom.sri_aux_code as string | undefined) ?? null, description: l.description ?? p?.name ?? 'Mercadería', qty: dec(l.qty).toString() };
         }),
       }],
     };

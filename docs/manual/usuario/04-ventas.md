@@ -33,11 +33,36 @@
 | **Autorizado** | Válido. El RIDE (PDF) y el XML se envían al correo del cliente. |
 | **Devuelto / No autorizado** | El SRI lo rechazó. Abra el comprobante para ver el mensaje, corrija (p. ej. el correo o la identificación del cliente) y **reenvíe**. |
 
-## Notas de crédito y anulaciones
+## Notas de crédito, notas de débito y anulaciones
 
-- Devolución o descuento posterior: **Notas de crédito → Nueva** desde la factura original (total o parcial). Reingresa el
-  inventario si corresponde y se emite al SRI.
-- Una factura autorizada **no se elimina**: se anula en el portal del SRI y con nota de crédito en el sistema.
+- **Nota de crédito** (devolución o descuento posterior): botón *Nota de crédito* en la factura (total o parcial). Reingresa el
+  inventario si corresponde y se emite al SRI. Solo en los casos que permite el Reglamento de Comprobantes de Venta.
+- **Nota de débito** (intereses por mora, gastos de cobranza, diferencias de precio): botón *Nota de débito* en la factura.
+  Escriba cada cargo y su valor sin IVA; lleva el IVA de la venta, **se suma al saldo de la factura** y se cobra con ella.
+  Se consultan en **Ventas → Notas de débito**.
+- **Anular un comprobante autorizado**: el SRI no anula por sistema. Al anular la factura (o la nota) en el ERP queda una
+  *anulación pendiente*: solicítela en **SRI en Línea → Anulación de comprobantes** hasta el **día 7 del mes siguiente** y
+  registre el resultado en el comprobante (*Anulación aceptada* o *El receptor la rechazó*). Las notas de crédito, de débito y
+  las retenciones necesitan la aceptación del receptor.
+- Pasado el día 7, el sistema ya no permite anular: corrija con una nota de crédito o de débito.
+- Las **facturas a consumidor final no se pueden anular** ni corregir con nota de crédito (norma vigente desde 2026). Revise
+  bien antes de emitir.
+- En **producción**, los comprobantes se emiten con la fecha de hoy: desde 2026 el SRI exige transmitirlos en el momento.
+
+## Guía de remisión
+
+Obligatoria cuando la mercadería viaja (venta con entrega, traslado entre bodegas o sucursales, consignación).
+
+1. Desde la factura o el despacho: botón *Guía de remisión* (el destinatario, la mercadería y la factura de sustento se
+   llenan solos). También desde **Facturación electrónica → Guías de remisión → Nueva guía** para traslados sin venta.
+2. Complete el **punto de partida**, el **transportista** (identificación, nombre) y la **placa**, y las fechas de inicio y fin del traslado.
+3. Puede tener varios destinatarios, cada uno con su dirección, motivo del traslado y mercadería.
+4. **Emitir guía**: se numera con la serie de la sucursal y se envía al SRI. Imprima el RIDE para que acompañe la carga.
+
+## Código auxiliar SRI de los productos
+
+En la ficha del producto, campo **Código auxiliar SRI**. Es obligatorio para materiales de construcción (códigos F010101…F010804
+del SRI) y para servicios de transporte comercial; el sistema lo pone en cada comprobante.
 
 ## Cuentas por cobrar
 

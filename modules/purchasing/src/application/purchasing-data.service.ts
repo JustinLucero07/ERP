@@ -30,7 +30,7 @@ export class PurchasingDataService implements PurchasingData {
       subtotal: money(i.subtotal), taxTotal: money(i.taxTotal), total: money(i.total),
       taxes: taxes.filter((t) => t.invoiceId === i.id).map((t) => ({ taxId: t.taxId, code: t.code, kind: def(t.taxId)?.kind ?? 'vat', rate: dec(t.rate).toString(),
         base: money(t.base), amount: money(t.amount), locData: (def(t.taxId)?.locData ?? {}) as Record<string, unknown> })),
-      withholdings: whs.filter((t) => t.invoiceId === i.id).map((t) => ({ taxId: t.taxId, code: t.code, kind: t.kind, rate: dec(t.rate).toString(),
+      withholdings: whs.filter((t) => t.invoiceId === i.id).map((t) => ({ taxId: t.taxId, code: t.code, name: def(t.taxId)?.name ?? t.code, kind: t.kind, rate: dec(t.rate).toString(),
         base: money(t.base), amount: money(t.amount), locData: (def(t.taxId)?.locData ?? {}) as Record<string, unknown> })),
       withholdingNumber: i.withholdingNumber,
       paymentMethods: [...new Set(pays.filter((p) => p.invoiceId === i.id).map((p) => p.method))],

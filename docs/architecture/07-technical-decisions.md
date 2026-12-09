@@ -139,3 +139,16 @@ Estado: **Propuesto** hasta aprobación. Las marcadas con ⚠️ afectan la esca
 | Respaldos | Contenedor `maintenance`: `pg_dump -Fc` + tar del volumen de adjuntos + SHA-256, retención por días y comando opcional de copia externa; también crea las particiones mensuales | Respaldo coherente sin dependencias del host; restauración probada contra una base temporal. |
 | Primer acceso | `create-admin` idempotente con contraseña aleatoria mostrada una sola vez | Nunca una clave por defecto en producción. |
 | Datos demo y tests | Las fechas que el sistema valida contra "hoy" (validez de cotizaciones, ventas de punto de venta, horarios libres de la agenda, edad del paciente) se calculan relativas a la fecha de ejecución | El seed y los tests deben funcionar cualquier día, no solo en la fecha en que se escribieron. |
+
+## Ajustes durante la Fase 9a
+
+| Tema | Decisión | Motivo |
+|---|---|---|
+| Esquemas del SRI en el repositorio | Los XSD oficiales viven en `localization/ec/xsd/` y los tests validan cada XML contra ellos | Un cambio de la ficha técnica se detecta en CI, no cuando el SRI devuelve el comprobante. |
+| Datos de otros módulos | `PurchasingDataPort`, `PayrollDataPort` y `SalesPort.shipment()` en los contratos | La localización arma ATS, RDEP y guías sin leer tablas ajenas; las fronteras siguen limpias. |
+| Nota de débito | Aumenta el saldo de la factura que modifica (`invoice.debited_amount`) | Se cobra y envejece con la factura; no hace falta otro documento por cobrar. |
+| Liquidación de compra | Es una factura de proveedor con `doc_kind = purchase_settlement` y numeración propia de la empresa | Reutiliza retenciones, pagos y contabilidad de compras. |
+| Anulaciones | El ERP valida el plazo (día 7) y la regla de consumidor final y registra el resultado de la solicitud | El SRI no ofrece servicio web de anulación. |
+| Fecha de emisión | En producción, solo la fecha de hoy (margen configurable) | Transmisión inmediata exigida desde 2026. |
+| RUC del proveedor del sistema | Variable de instalación con valor propio por empresa; se omite si es el RUC de la empresa | Res. NAC-DGERCGC26-00000027 aplica a sistemas de terceros. |
+

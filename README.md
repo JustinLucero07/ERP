@@ -3,7 +3,7 @@
 ERP multiempresa, modular y adaptable por configuración. Núcleo genérico + módulos funcionales + verticales por industria
 + localización por país (primera: Ecuador).
 
-**Estado:** Fases 0–8 entregadas: núcleo y motor de metadata; inventario, compras, ventas, facturación electrónica SRI, contabilidad, bancos y nómina; verticales (manufactura, servicios en campo, óptica/clínicas, inmobiliaria, comercio y distribución); dashboard, reportes, importación y asistente; despliegue con Docker, respaldos y manuales. Fase 8 pendiente de revisión.
+**Estado:** Fases 0–8 entregadas y Fase 9a (SRI al día: nota de débito, guía de remisión, liquidación de compra, anulaciones, ATS, RDEP, formularios 103/104) pendiente de revisión. Siguiente: 9b (mejoras), 9c (asistente con IA) y 9d (acabado y prueba de instalación).
 
 ## Puesta en marcha (desarrollo)
 
@@ -213,3 +213,4 @@ pnpm typecheck
 13. [Plan de la Fase 6](docs/architecture/13-phase-6-plan.md) — verticales: manufactura, servicios en campo, óptica/clínicas, inmobiliaria y distribución
 14. [Plan de la Fase 7](docs/architecture/14-phase-7-plan.md) — dashboard, reportes, importación desde Excel y asistente de configuración
 15. [Plan de la Fase 8](docs/architecture/15-phase-8-plan.md) — despliegue con Docker, respaldos y manuales
+16. [Plan de la Fase 9](docs/architecture/16-phase-9-plan.md) — SRI al día, mejoras, asistente con IA y acabado

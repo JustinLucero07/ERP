@@ -90,6 +90,7 @@ Edite `.env` y aplique con `erp up -d`.
 | Variable | Para qué |
 |---|---|
 | `SMTP_URL`, `MAIL_FROM` | Correo saliente: facturas electrónicas a clientes, reportes programados, notificaciones. Ejemplo: `smtps://usuario:clave@smtp.proveedor.com:465`. Sin `SMTP_URL` los correos solo se registran en los logs. |
+| `SRI_SOFTWARE_PROVIDER_RUC` | RUC de quien ofrece esta instalación como servicio de facturación a otras empresas. Desde 2026 (Res. NAC-DGERCGC26-00000027) va en cada comprobante como "RUC Proveedor". Déjelo vacío si la empresa usa el sistema como propio. Cada empresa puede cambiarlo en **Firma y parámetros**. |
 | `TZ`, `BACKUP_HOUR`, `BACKUP_KEEP_DAYS` | Zona horaria, hora del respaldo diario y días que se conservan. |
 | `BACKUP_OFFSITE_CMD` | Copia fuera del servidor tras cada respaldo, p. ej. `rclone copy /backups remote:erp-backups` (requiere configurar rclone en el contenedor) o un `rsync` a otro servidor. |
 | `MAX_UPLOAD_MB` | Tamaño máximo de adjuntos. |

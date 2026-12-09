@@ -5,6 +5,7 @@ import { useTranslations } from 'next-intl';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Fragment, Suspense, useState } from 'react';
 import { VoidButton } from '@/components/doc-sheet';
+import { DebitNoteSheet } from '@/components/debit-note-sheet';
 import { DocStatus } from '@/components/doc-status';
 import { EdocPanel } from '@/components/edoc-panel';
 import { EntriesPanel } from '@/components/entries-panel';
@@ -27,7 +28,7 @@ import { formatDate } from '@/lib/utils';
 interface Row { id: string; number: string | null; docDate: string; dueDate: string; status: string; total: string; balance: string; paymentStatus: string; paymentMethod: string; customerName: string }
 interface Invoice {
   id: string; number: string | null; customerId: string; customerName: string; customerIdNumber: string; branchId: string; warehouseId: string | null; docDate: string; dueDate: string; status: string;
-  paymentMethod: string; paymentTermsDays: number; subtotal: string; discount: string; taxTotal: string; total: string; balance: string; paidAmount: string; creditedAmount: string; paymentStatus: string;
+  paymentMethod: string; paymentTermsDays: number; subtotal: string; discount: string; taxTotal: string; total: string; balance: string; paidAmount: string; creditedAmount: string; debitedAmount?: string; paymentStatus: string;
   costTotal: string; voidReason: string | null; orderId: string | null; notes: string | null;
   lines: Array<{ id: string; productId: string | null; code: string | null; description: string; uomId: string | null; qty: string; unitPrice: string; discountPct: string; taxIds: string[]; subtotal: string; qtyCredited: string; orderLineId: string | null; deliveryLineId: string | null }>;
   taxes: Array<{ code: string; base: string; amount: string }>;
@@ -77,6 +78,7 @@ function InvoiceSheet({ id, onClose, onSaved }: { id: string | null; onClose(): 
   const [loaded, setLoaded] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [credit, setCredit] = useState(false);
+  const [debit, setDebit] = useState(false);
   const d = doc.data;
   if (d && loaded !== `${d.id}:${d.status}:${d.total}`) {
     setH({ customerId: d.customerId, branchId: d.branchId, warehouseId: d.warehouseId ?? '', docDate: d.docDate, paymentMethod: d.paymentMethod, paymentTermsDays: String(d.paymentTermsDays) });
@@ -105,6 +107,8 @@ function InvoiceSheet({ id, onClose, onSaved }: { id: string | null; onClose(): 
       {can('sales.invoice.post') && <VoidButton onVoid={(reason) => run(() => post(`/sales/invoices/${id}/void`, { reason }).then(() => toast('Factura anulada en el ERP')))} />}
       <Button variant="ghost" onClick={() => void openFile(`/records/sales.invoice/${id}/print`)}><Printer className="size-4" />Imprimir</Button>
       {can('sales.invoice.post') && <Button variant="secondary" onClick={() => setCredit(true)}>Nota de crédito</Button>}
+      {can('sales.invoice.post') && <Button variant="secondary" onClick={() => setDebit(true)}>Nota de débito</Button>}
+      {can('ec.waybill.write') && <Button variant="ghost" onClick={() => router.push(`/ec/waybills?invoice=${id}`)}>Guía de remisión</Button>}
       {Number(d.balance) > 0 && can('sales.collection.write') && <Button onClick={() => router.push(`/sales/collections?customer=${d.customerId}`)}>Registrar cobro</Button>}
     </> : undefined;
   return (
@@ -137,6 +141,7 @@ function InvoiceSheet({ id, onClose, onSaved }: { id: string | null; onClose(): 
               {d!.taxes.map((x) => <Fragment key={x.code}><dt className="text-ink-soft">{x.code} sobre {fmtMoney(x.base)}</dt><dd>{fmtMoney(x.amount)}</dd></Fragment>)}
               <dt className="font-semibold">Total</dt><dd className="font-semibold">{fmtMoney(d!.total)}</dd>
               {Number(d!.creditedAmount) > 0 && <><dt className="text-ink-soft">Notas de crédito</dt><dd>−{fmtMoney(d!.creditedAmount)}</dd></>}
+              {Number(d!.debitedAmount ?? 0) > 0 && <><dt className="text-ink-soft">Notas de débito</dt><dd>+{fmtMoney(d!.debitedAmount!)}</dd></>}
               {Number(d!.paidAmount) > 0 && <><dt className="text-ink-soft">Cobrado</dt><dd>−{fmtMoney(d!.paidAmount)}</dd></>}
               <dt className="text-ink-soft">Saldo por cobrar</dt><dd>{fmtMoney(d!.balance)}</dd>
               {can('inventory.stock.read') && <><dt className="text-ink-soft">Costo de ventas</dt><dd>{fmtMoney(d!.costTotal)}</dd></>}
@@ -145,6 +150,7 @@ function InvoiceSheet({ id, onClose, onSaved }: { id: string | null; onClose(): 
         )}
       </fieldset>
       {d && d.status !== 'draft' && <EntriesPanel sourceId={d.id} />}
+      {debit && d && <DebitNoteSheet invoice={d} onClose={() => setDebit(false)} onDone={async () => { setDebit(false); await refresh(); }} />}
       {credit && d && <CreditNoteSheet invoice={d} onClose={() => setCredit(false)} onDone={async () => { setCredit(false); await refresh(); }} />}
     </Sheet>
   );

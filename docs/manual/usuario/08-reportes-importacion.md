@@ -22,6 +22,18 @@ lleva a la lista correspondiente.
 **Reportes → Envíos programados → Nuevo:** reporte guardado, frecuencia (diaria, semanal, mensual), hora, formato y
 destinatarios. El reporte llega por correo con el período actualizado. *Enviar ahora* prueba el envío.
 
+## Anexos y declaraciones del SRI
+
+**Facturación electrónica → Anexos y declaraciones**:
+
+| Pestaña | Para qué |
+|---|---|
+| **ATS mensual** | Resumen del mes y descarga del archivo `ATmmaaaa.zip` para subir en SRI en Línea. Incluye compras con sus retenciones, liquidaciones de compra, ventas por cliente y comprobantes anulados. Confirme con su contador si incluye el módulo de ventas electrónicas (casilla). |
+| **Formularios 103 y 104** | Valores del mes por código de retención (103) y por tarifa de IVA en ventas y compras (104), para llenar la declaración en SRI en Línea. |
+| **RDEP y formulario 107** | Por empleado: ingresos gravados, aporte IESS, impuesto causado, rebaja por gastos personales y lo retenido (con la diferencia a revisar). Descarga del RDEP del año y el formulario 107 de cada trabajador. |
+
+Los valores salen de los documentos contabilizados: si algo no cuadra, corrija el documento de origen y vuelva a generar.
+
 ## Importar datos
 
 **Reportes → Importar datos:**

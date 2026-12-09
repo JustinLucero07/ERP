@@ -104,7 +104,10 @@
     "reportBuilder": "Constructor de reportes",
     "reportSchedules": "Envíos programados",
     "dataImport": "Importar datos",
-    "setupWizard": "Nueva empresa (asistente)"
+    "setupWizard": "Nueva empresa (asistente)",
+    "debitNotes": "Notas de débito",
+    "waybills": "Guías de remisión",
+    "filings": "Anexos y declaraciones"
   },
   "partyRole": {
     "customer": "Cliente",
@@ -252,7 +255,10 @@
     "distribution_route": "Ruta de venta",
     "distribution_commission_run": "Liquidación de comisiones",
     "reporting_report": "Reporte",
-    "reporting_schedule": "Envío programado de reporte"
+    "reporting_schedule": "Envío programado de reporte",
+    "debitNote": "Nota de débito",
+    "purchaseSettlement": "Liquidación de compra",
+    "ec_waybill": "Guía de remisión"
   },
   "docStatus": {
     "draft": "Borrador",

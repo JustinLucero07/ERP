@@ -113,7 +113,7 @@ export interface PurchaseFiscalRecord {
   branchId: string;
   subtotal: string; taxTotal: string; total: string;
   taxes: Array<{ taxId: string; code: string; kind: string; rate: string; base: string; amount: string; locData: Record<string, unknown> }>;
-  withholdings: Array<{ taxId: string; code: string; kind: string; rate: string; base: string; amount: string; locData: Record<string, unknown> }>;
+  withholdings: Array<{ taxId: string; code: string; name: string; kind: string; rate: string; base: string; amount: string; locData: Record<string, unknown> }>;
   withholdingNumber: string | null;
   /** payment methods used to pay it so far */
   paymentMethods: string[];

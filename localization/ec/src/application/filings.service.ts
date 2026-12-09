@@ -205,7 +205,7 @@ export class FilingsService {
     const income = recs.flatMap((r) => r.withholdings.filter((w) => w.kind === 'withholding_income'));
     const vatWh = recs.flatMap((r) => r.withholdings.filter((w) => w.kind === 'withholding_vat'));
     const form103 = group(income, (w) => sri(w).codigoRetencion ?? w.code).map(([code, ws]) => ({
-      code, name: ws[0]!.code, rate: ws[0]!.rate, base: ws.reduce((a, w) => a.plus(w.base), dec(0)).toFixed(2), withheld: ws.reduce((a, w) => a.plus(w.amount), dec(0)).toFixed(2),
+      code, name: ws[0]!.name, rate: ws[0]!.rate, base: ws.reduce((a, w) => a.plus(w.base), dec(0)).toFixed(2), withheld: ws.reduce((a, w) => a.plus(w.amount), dec(0)).toFixed(2),
     })).sort((a, b) => a.code.localeCompare(b.code));
     const docs = (await this.salesDocs(from, to)).filter((d) => d.annulmentStatus !== 'annulled');
     const salesTaxes = docs.flatMap((d) => ((d.snapshot as unknown as FiscalDocumentSnapshot).taxes ?? []).map((t) => ({ ...t, sign: d.docType === '04' ? -1 : 1 })));

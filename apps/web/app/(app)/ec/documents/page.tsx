@@ -14,7 +14,8 @@ import { EDOC_STATUS, EDOC_TYPES, type Edoc } from '@/lib/sales';
 import { cn, formatDate, formatDateTime } from '@/lib/utils';
 
 const SOURCE_LINK: Record<string, (id: string) => string> = {
-  'sales.invoice': (id) => `/sales/invoices?id=${id}`, 'sales.credit_note': (id) => `/sales/credit-notes?id=${id}`, 'purchasing.withholding': (id) => `/purchasing/invoices?id=${id}`,
+  'sales.invoice': (id) => `/sales/invoices?id=${id}`, 'sales.credit_note': (id) => `/sales/credit-notes?id=${id}`, 'sales.debit_note': (id) => `/sales/debit-notes?id=${id}`,
+  'purchasing.withholding': (id) => `/purchasing/invoices?id=${id}`, 'purchasing.purchase_settlement': (id) => `/purchasing/invoices?id=${id}`, 'ec.waybill': (id) => `/ec/waybills?id=${id}`,
 };
 const STAGE: Record<string, string> = { validation: 'Validación', reception: 'Recepción SRI', authorization: 'Autorización SRI', email: 'Correo' };
 
@@ -26,7 +27,7 @@ function DocumentsPage() {
   const q = useQuery({ queryKey: ['edocs', f], queryFn: () => get<Edoc[]>('/ec/documents', { status: f.status || undefined, docType: f.docType || undefined, search: f.search || undefined }), refetchInterval: 10_000 });
   return (
     <>
-      <PageHeader title="Comprobantes electrónicos" description="Facturas, notas de crédito y retenciones enviadas al SRI. Se firman y envían solos al emitir; aquí ve su estado, reintenta los pendientes y descarga XML y RIDE." />
+      <PageHeader title="Comprobantes electrónicos" description="Facturas, notas de crédito y débito, liquidaciones de compra, guías de remisión y retenciones enviadas al SRI. Se firman y envían solos al emitir; aquí ve su estado, reintenta los pendientes y descarga XML y RIDE." />
       <div className="mb-4 flex flex-wrap gap-2">
         {Object.entries(EDOC_STATUS).map(([k, s]) => (
           <button key={k} type="button" onClick={() => setF({ ...f, status: f.status === k ? '' : k })}
