@@ -1,7 +1,7 @@
 import { forwardRef, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes, useId } from 'react';
 import { cn } from '@/lib/utils';
 
-const control = 'w-full rounded-md border border-line-strong bg-surface px-2.5 text-base text-ink placeholder:text-ink-faint disabled:bg-paper disabled:text-ink-faint aria-[invalid=true]:border-danger';
+const control = 'w-full rounded-md border border-line-strong bg-surface px-2.5 text-base text-ink shadow-[0_1px_0_rgb(29_39_51/0.03)] transition-[border-color,box-shadow] duration-150 placeholder:text-ink-faint hover:border-ink-faint/60 focus:border-primary focus:outline-none focus:ring-3 focus:ring-primary/15 disabled:bg-paper disabled:text-ink-faint disabled:hover:border-line-strong aria-[invalid=true]:border-danger aria-[invalid=true]:focus:ring-danger/15';
 
 export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElement>>(({ className, ...p }, ref) => (
   <input ref={ref} className={cn(control, 'h-9', className)} {...p} />

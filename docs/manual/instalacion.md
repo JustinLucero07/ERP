@@ -143,13 +143,44 @@ la versión anterior sigue en el respaldo recién hecho. Las migraciones nunca b
 - La aplicación se conecta a la base con un rol sin privilegios y con seguridad por filas por empresa; todo cambio queda en la
   auditoría (**Configuración → Auditoría**).
 
-## 9. Crecer
+## 9. Asistente IA
+
+El asistente (botón **Asistente** o `Ctrl+J`) responde con el manual, las notas de la empresa y los datos que cada usuario
+puede ver. Solo consulta: nunca modifica nada. Sin modelo conectado igual funciona, citando el manual.
+
+**Opción A — en el mismo servidor** (necesita unos 6 GB de RAM adicionales; adecuado para pruebas o equipos grandes):
+
+```bash
+sudo ./install.sh --ai        # también sirve sobre una instalación existente
+```
+
+Agrega el servicio `ollama`, descarga `qwen3.5:4b` (respuestas) y `qwen3-embedding:0.6b` (búsqueda) y conecta el ERP.
+
+**Opción B — servidor aparte (recomendado: Hostinger KVM 2, 2 vCPU y 8 GB)**. Cree un registro DNS (p. ej. `ia.miempresa.com`)
+hacia ese servidor, copie la carpeta `infra/ai` y ejecute:
+
+```bash
+sudo ./install-ai.sh --domain ia.miempresa.com
+```
+
+Al terminar muestra cinco valores (`AI_PROVIDER`, `AI_BASE_URL`, `AI_API_KEY`, `AI_MODEL`, `AI_EMBED_MODEL`): agréguelos al
+`.env` del servidor del ERP y ejecute `sudo ./update.sh`. El servidor de IA solo responde a quien tenga la clave (`AI_API_KEY`)
+y usa HTTPS.
+
+**Otro proveedor compatible con OpenAI:** `AI_PROVIDER=openai`, `AI_BASE_URL` y `AI_API_KEY` del proveedor. En ese caso las
+preguntas y los datos consultados salen hacia ese proveedor: decídalo conscientemente.
+
+Rendimiento esperado en una KVM 2: una respuesta tarda entre 5 y 20 segundos y se atiende una pregunta a la vez (las demás
+esperan). El manual se indexa solo cada 6 horas; **Asistente IA → Conocimiento y modelo** muestra el estado y permite reindexar
+y agregar notas propias de la empresa.
+
+## 10. Crecer
 
 - **Más carga en segundo plano:** `erp up -d --scale worker=3` (los workers se reparten los trabajos sin duplicarlos).
 - **Base de datos administrada** (RDS, Cloud SQL…): apunte `DATABASE_URL`/`DATABASE_OWNER_URL` del compose a ella y quite `postgres`.
 - Para más de un servidor de aplicación, use un balanceador delante de varias instancias de `api` y `web` con la misma base y S3.
 
-## 10. Solución de problemas
+## 11. Solución de problemas
 
 | Síntoma | Causa probable y solución |
 |---|---|
@@ -158,4 +189,6 @@ la versión anterior sigue en el respaldo recién hecho. Las migraciones nunca b
 | La API no arranca | `erp logs migrate api`: una migración falló o falta una variable en `.env`. |
 | No llegan los correos | `SMTP_URL` vacío o incorrecto; revise `erp logs worker`. |
 | Facturas "firmadas" que no se autorizan | El SRI no responde: el worker reintenta solo; también se puede reenviar desde el comprobante. |
+| El asistente responde «no está conectado a un modelo» | Revise `AI_PROVIDER`/`AI_BASE_URL`/`AI_API_KEY` en `.env` y que el servidor de IA responda: `curl -H "Authorization: Bearer $AI_API_KEY" $AI_BASE_URL/api/tags`. |
+| No llegan los correos de recuperación de contraseña | Configure `SMTP_URL`; el enlace usa la dirección pública (`PUBLIC_URL`). |
 | Olvidó la clave del administrador | Otro administrador la cambia en **Configuración → Usuarios**. Si no hay otro, cree uno nuevo: `erp run --rm -e ADMIN_EMAIL=nuevo@empresa.com -e ADMIN_PASSWORD='ClaveSegura123' api node api/dist/cli/create-admin.js`. |

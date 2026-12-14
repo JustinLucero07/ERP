@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import { Client, VALID } from './helpers.js';
 import { phase2Company, type Phase2Ctx } from './phase2-helpers.js';
 
@@ -97,6 +97,16 @@ describe('Fase 6 — servicios en campo: contratos, calendario sin cruces, órde
     // photos: generic attachments on the work order
     const photo = await tech.raw('POST', `/records/field_services.work_order/${ids.wo1}/attachments?filename=antes.png&mime=image/png`, Buffer.from(SIGNATURE.split(',')[1]!, 'base64'));
     expect(photo.status).toBe(201);
+  });
+
+  it('issues the service certificate (PDF) of a completed visit, with an editable template', async () => {
+    expect((await x.admin.get(`/field-services/work-orders/${ids.wo1}`)).body.technicianNames).toContain('Pedro Técnico');
+    if (!inject('gotenbergUrl')) return;
+    const pdf = await x.admin.raw('GET', `/field-services/work-orders/${ids.wo1}/certificate`);
+    expect(pdf.status).toBe(200);
+    expect(pdf.bytes.subarray(0, 4).toString()).toBe('%PDF');
+    const tpl = (await x.admin.get('/templates?entity=field_services.work_order')).body as Array<{ code: string }>;
+    expect(tpl.map((t) => t.code)).toContain('CERTIFICADO');
   });
 
   it('bills the contract every month, once per period, through sales', async () => {

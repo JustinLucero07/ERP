@@ -5,6 +5,7 @@ import { coreTables, DbService, MailService, ModuleActivationService, ModuleRegi
 import { DomainError, forbidden, newId, notFound, todayIn } from '@erp/kernel';
 import { buildQuery, ReportError, type ReportDefinition, totals } from '../domain/query.js';
 import { nextRun } from '../domain/schedule.js';
+import type { ReportingQueries, ReportQuery } from '../contracts/index.js';
 import { delivery, report, schedule } from '../infrastructure.js';
 
 export const VIEW_LIMIT = 5000;
@@ -18,7 +19,7 @@ const invalid = (e: unknown) => (e instanceof ReportError ? new DomainError('VAL
 
 /** Report builder over module datasets, saved reports, exports and e-mail schedules. */
 @Injectable()
-export class ReportingService {
+export class ReportingService implements ReportingQueries {
   private readonly logger = new Logger('Reporting');
   constructor(
     private readonly db: DbService, private readonly registry: ModuleRegistry, private readonly activation: ModuleActivationService,
@@ -51,7 +52,7 @@ export class ReportingService {
     return d;
   }
 
-  async run(def: ReportDefinition, limit = VIEW_LIMIT) {
+  async run(def: ReportDefinition | ReportQuery, limit = VIEW_LIMIT) {
     const ds = await this.dataset(def.dataset);
     const { tz } = await this.company();
     let built;

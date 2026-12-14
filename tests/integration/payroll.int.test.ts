@@ -1,4 +1,6 @@
+import ExcelJS from 'exceljs';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
+import { MailService } from '@erp/core';
 import { Client, VALID } from './helpers.js';
 import { phase2Company, type Phase2Ctx } from './phase2-helpers.js';
 
@@ -143,6 +145,39 @@ describe('Fase 5 — nómina: roles de pago, provisiones, vacaciones, liquidacio
       const pdf = await x.admin.raw('GET', `/payroll/runs/${ids.feb}/payslips/${ids.ana}`);
       expect(pdf.bytes.subarray(0, 4).toString()).toBe('%PDF');
     }
+  });
+
+  it('e-mails each employee the payslip of the approved run (who has no e-mail is reported)', async () => {
+    if (!inject('gotenbergUrl')) return;
+    const sent: Array<{ to: unknown; attachments?: Array<{ content: Buffer }> }> = [];
+    const mail = x.api.app.get(MailService, { strict: false });
+    const original = mail.send.bind(mail);
+    mail.send = async (m) => { sent.push(m as never); return { messageId: null }; };
+    try {
+      const r = await x.admin.post(`/payroll/runs/${ids.feb}/email-payslips`);
+      expect(r.body).toMatchObject({ sent: 1, withoutEmail: ['Luis Operario'], failed: [] });
+      expect(sent[0]!.to).toBe('ana@test.local');
+      expect(sent[0]!.attachments![0]!.content.subarray(0, 4).toString()).toBe('%PDF');
+    } finally { mail.send = original; }
+  });
+
+  it('imports the novelties of a run from Excel (employee by code or cédula), all or nothing', async () => {
+    const run = await clerk.post('/payroll/runs', { kind: 'regular', periodStart: '2026-11-01', periodEnd: '2026-11-30', payDate: '2026-11-30' });
+    const book = async (rows: Array<[string, string, number]>) => {
+      const wb = new ExcelJS.Workbook();
+      const ws = wb.addWorksheet('Datos');
+      ws.addRow(['Código o cédula del empleado', 'Variable (p. ej. HORAS_50)', 'Valor']);
+      for (const r of rows) ws.addRow(r);
+      return Buffer.from(await wb.xlsx.writeBuffer());
+    };
+    const send = async (mode: 'preview' | 'run', file: Buffer) => clerk.raw('POST', `/imports/payroll.novelties/${mode}?run=${run.body.id}&filename=nov.xlsx`, file);
+    const bad = JSON.parse((await send('run', await book([['EMP-0001', 'HORAS_50', 4], ['9999999999', 'HORAS_50', 2]]))).bytes.toString());
+    expect(bad).toMatchObject({ status: 'failed', imported: 0 });
+    expect(bad.errors[0].message).toContain('empleado desconocido');
+    const ok = JSON.parse((await send('run', await book([['EMP-0001', 'horas_50', 4], [VALID.cedula2, 'COMISIONES_VENTAS', 35.5]]))).bytes.toString());
+    expect(ok).toMatchObject({ status: 'ok' });
+    const nov = (await clerk.get(`/payroll/runs/${run.body.id}`)).body.novelties as Array<{ employeeId: string; inputCode: string; value: string }>;
+    expect(nov.map((n) => [n.employeeId, n.inputCode, Number(n.value)]).sort()).toEqual([[ids.ana, 'HORAS_50', 4], [ids.luis, 'COMISIONES_VENTAS', 35.5]].sort());
   });
 
   it('voiding an approved payroll reverses its entry and its provisions stop counting', async () => {

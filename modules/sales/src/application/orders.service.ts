@@ -1,10 +1,11 @@
 import { Injectable, type OnModuleInit } from '@nestjs/common';
 import { and, asc, desc, eq, sql, type SQL } from 'drizzle-orm';
-import { coreTables, EntityHooks, EntityRegistry, EventBus } from '@erp/core';
+import { coreTables, EntityHooks, EntityRegistry, EventBus, MailService, TemplatesService } from '@erp/core';
 import { dec, DomainError, newId, notFound } from '@erp/kernel';
 import { DeliveryPosted, DeliveryVoided, SALES_ENTITIES, SalesOrderConfirmed } from '../contracts/index.js';
 import { delivery, deliveryLine, order, orderLine, type OrderStatus } from '../infrastructure/schema.js';
 import { SalesCommon } from './common.service.js';
+import { INVOICE_CSS, QUOTATION_TEMPLATE } from './setup.handlers.js';
 
 export interface OrderInput {
   docKind: 'quotation' | 'order';
@@ -37,7 +38,8 @@ const ucode = (col: unknown) => sql<string>`(select u.code from inventory.uom u 
 
 @Injectable()
 export class SalesOrdersService implements OnModuleInit {
-  constructor(private readonly c: SalesCommon, private readonly entities: EntityRegistry, private readonly hooks: EntityHooks, private readonly events: EventBus) {}
+  constructor(private readonly c: SalesCommon, private readonly entities: EntityRegistry, private readonly hooks: EntityHooks, private readonly events: EventBus,
+    private readonly templates: TemplatesService, private readonly mail: MailService) {}
   private get db() { return this.c.db; }
 
   onModuleInit() {
@@ -147,19 +149,67 @@ export class SalesOrdersService implements OnModuleInit {
     return this.get(o.id);
   }
 
+  /** E-mails the quotation as PDF to the customer (or another address) and marks it as sent. */
+  async emailQuotation(id: string, to?: string | null, message?: string | null) {
+    const q = await this.get(id);
+    if (q.docKind !== 'quotation') throw new DomainError('NOT_QUOTATION', 'El documento no es una cotización', 'validation');
+    if (['rejected', 'converted', 'cancelled'].includes(q.status)) throw new DomainError('INVALID_STATUS', 'La cotización ya no está vigente', 'business_rule');
+    const recipient = to?.trim() || (await this.c.customerEmail(q.customerId));
+    if (!recipient) throw new DomainError('VALIDATION', 'El cliente no tiene correo; escriba uno', 'validation', { issues: [{ path: 'to', message: 'Requerido' }] });
+    let tpl = await this.templates.defaultFor(SALES_ENTITIES.quotation);
+    tpl ??= await this.templates.create({ entity: SALES_ENTITIES.quotation, code: 'COTIZACION', name: 'Cotización', content: QUOTATION_TEMPLATE, css: INVOICE_CSS, isDefault: true });
+    const pdf = await this.templates.renderPdf(tpl, id);
+    const company = await this.c.company();
+    await this.mail.send({
+      to: recipient, subject: `Cotización ${q.number} — ${company.tradeName ?? company.legalName}`,
+      text: `${message?.trim() ? `${message.trim()}\n\n` : `Estimado(a) ${q.customerName}:\n\nAdjuntamos la cotización ${q.number}`}${q.validUntil ? ` (válida hasta ${q.validUntil})` : ''}.\n\n${company.legalName}`,
+      attachments: [{ filename: `cotizacion-${q.number}.pdf`, content: pdf, contentType: 'application/pdf' }],
+    });
+    if (q.status === 'draft') await this.db.q.update(order).set({ status: 'sent' }).where(eq(order.id, id));
+    return { sentTo: recipient, quotation: await this.get(id) };
+  }
+
   async confirm(id: string) {
     const o = await this.get(id);
     if (o.docKind !== 'order' || o.status !== 'draft') throw new DomainError('INVALID_STATUS', 'Solo se confirman pedidos en borrador', 'business_rule');
     await this.c.checkCredit(o.customerId, o.total, o.paymentTermsDays > 0);
     await this.db.q.update(order).set({ status: 'confirmed', updatedAt: new Date().toISOString(), updatedBy: this.db.ctx.userId }).where(eq(order.id, id));
     await this.events.publish(SalesOrderConfirmed, { aggregateId: id, payload: { orderId: id, number: o.number!, customerId: o.customerId, total: dec(o.total).toString() } });
-    return this.get(id);
+    const shortages = await this.syncReservation(id);
+    return { ...(await this.get(id)), shortages };
+  }
+
+  /**
+   * Keeps the stock reserved for the order equal to what is still to be delivered (stockable products only, base unit).
+   * Returns the products whose available stock in the warehouse does not cover the reservation.
+   */
+  private async syncReservation(id: string): Promise<Array<{ productId: string; name: string; missing: string }>> {
+    const o = await this.get(id);
+    const inv = await this.c.inventory();
+    const open = ['confirmed', 'partially_delivered', 'delivered'].includes(o.status);
+    const products = await inv.getProducts([...new Set(o.lines.map((l) => l.productId))]);
+    const lines: Array<{ productId: string; warehouseId: string; qty: string; sourceLineId: string }> = [];
+    if (open) {
+      for (const l of o.lines) {
+        const p = products.find((x) => x.id === l.productId);
+        if (!p || p.type !== 'stockable') continue;
+        const done = dec(l.qtyDelivered).greaterThan(l.qtyInvoiced) ? dec(l.qtyDelivered) : dec(l.qtyInvoiced);
+        const pending = dec(l.qty).minus(done);
+        if (pending.lte(0)) continue;
+        lines.push({ productId: l.productId, warehouseId: o.warehouseId, qty: await inv.toBaseQty(l.productId, l.uomId, pending.toString()), sourceLineId: l.id });
+      }
+    }
+    await inv.setReservations(SALES_ENTITIES.order, id, lines);
+    if (!lines.length) return [];
+    const stock = await inv.stockOf([...new Set(lines.map((l) => l.productId))], o.warehouseId);
+    return stock.filter((s) => dec(s.available).lt(0)).map((s) => ({ productId: s.productId, name: products.find((p) => p.id === s.productId)?.name ?? '', missing: dec(s.available).negated().toString() }));
   }
 
   async cancel(id: string) {
     const o = await this.get(id);
     if (o.lines.some((l) => dec(l.qtyDelivered).greaterThan(0) || dec(l.qtyInvoiced).greaterThan(0))) throw new DomainError('ORDER_IN_PROGRESS', 'El pedido ya tiene despachos o facturas', 'business_rule');
     await this.db.q.update(order).set({ status: 'cancelled' }).where(eq(order.id, id));
+    await this.syncReservation(id);
     return this.get(id);
   }
 
@@ -172,6 +222,7 @@ export class SalesOrdersService implements OnModuleInit {
     const some = o.lines.some((l) => dec(l.qtyDelivered).greaterThan(0));
     const status: OrderStatus = invoiced ? 'invoiced' : delivered ? 'delivered' : some ? 'partially_delivered' : 'confirmed';
     if (status !== o.status) await this.db.q.update(order).set({ status }).where(eq(order.id, id));
+    await this.syncReservation(id);
   }
 
   // ---------- deliveries ----------

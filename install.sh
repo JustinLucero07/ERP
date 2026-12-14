@@ -4,19 +4,21 @@
 #   sudo ./install.sh --domain erp.miempresa.com --email admin@miempresa.com
 #   sudo ./install.sh                      (asks the questions; without a domain it serves plain HTTP on the IP)
 #   sudo ./install.sh --local --demo       (to try it on this computer: http://localhost:8080, no questions)
-# Options: --demo (load the demo companies), --http-port N / --https-port N, --yes (no questions).
+# Options: --demo (load the demo companies), --ai (AI assistant with a local model, needs ~6 GB of RAM more),
+#          --http-port N / --https-port N, --yes (no questions).
 # Safe to re-run: existing secrets in .env are kept; it rebuilds and starts whatever is missing.
 # =====================================================================================
 set -euo pipefail
 cd "$(dirname "$0")"
 ROOT=$(pwd)
-DOMAIN="" EMAIL="" DEMO=0 YES=0 LOCAL=0 HTTP_PORT=80 HTTPS_PORT=443
+DOMAIN="" EMAIL="" DEMO=0 YES=0 LOCAL=0 AI=0 HTTP_PORT=80 HTTPS_PORT=443
 while [ $# -gt 0 ]; do
   case "$1" in
     --domain) DOMAIN="$2"; shift 2 ;;
     --local) LOCAL=1; YES=1; [ "$HTTP_PORT" = 80 ] && HTTP_PORT=8080; shift ;;
     --email) EMAIL="$2"; shift 2 ;;
     --demo) DEMO=1; shift ;;
+    --ai) AI=1; shift ;;
     --yes|-y) YES=1; shift ;;
     --http-port) HTTP_PORT="$2"; shift 2 ;;
     --https-port) HTTPS_PORT="$2"; shift 2 ;;
@@ -76,8 +78,20 @@ BACKUP_HOUR=3
 BACKUP_KEEP_DAYS=14
 # Off-site copy after each backup, e.g. rclone copy /backups remote:erp-backups
 BACKUP_OFFSITE_CMD=
+# AI assistant: none | ollama | openai (see docs/manual/instalacion.md, «Asistente IA»)
+AI_PROVIDER=none
+AI_BASE_URL=
+AI_API_KEY=
+AI_MODEL=qwen3.5:4b
+AI_EMBED_MODEL=qwen3-embedding:0.6b
+COMPOSE_PROFILES=
 ENV
   umask 022
+fi
+# --ai: the model runs on this server (service "ollama"); also applies to an existing installation
+set_env() { if grep -q "^$1=" .env; then sed -i "s|^$1=.*|$1=$2|" .env; else echo "$1=$2" >> .env; fi; }
+if [ $AI = 1 ]; then
+  set_env AI_PROVIDER ollama; set_env AI_BASE_URL http://ollama:11434; set_env AI_API_KEY ""; set_env COMPOSE_PROFILES ai
 fi
 set -a; . ./.env; set +a
 
@@ -113,6 +127,13 @@ $DC run --rm migrate || die "Las migraciones fallaron (vea el mensaje arriba)"
 $DC up -d
 wait_healthy || { $DC ps; $DC logs --tail 60 api web; die "Algún servicio no arrancó (vea los registros arriba)"; }
 
+if [ "${COMPOSE_PROFILES:-}" = ai ]; then
+  say "Descargando los modelos de IA ($AI_MODEL y $AI_EMBED_MODEL, unos 4 GB la primera vez)"
+  $DC exec -T ollama ollama pull "$AI_MODEL" && $DC exec -T ollama ollama pull "$AI_EMBED_MODEL" \
+    && $DC restart worker >/dev/null \
+    || echo "Aviso: no se pudieron descargar los modelos; reintente con: $DC exec ollama ollama pull $AI_MODEL"
+fi
+
 # ---- 5. First administrator (or the demo organization on request) ----
 if ! $DC exec -T postgres psql -U erp -d erp -tAc "select 1 from core.user_account limit 1" | grep -q 1; then
   ADMIN_PASSWORD="$(rand 6)$(rand 6 | tr 'A-Z' 'a-z')7$(rand 4)"
@@ -135,4 +156,5 @@ if [ "${CREATED:-0}" = 1 ]; then
 fi
 echo "  Siguiente paso:   ingrese y use «Configurar con el asistente» para crear la primera empresa."
 echo "  Respaldos:        diarios a las ${BACKUP_HOUR}:00 en $ROOT/backups (configure BACKUP_OFFSITE_CMD para una copia fuera del servidor)."
+[ "${AI_PROVIDER:-none}" != none ] && echo "  Asistente IA:     $AI_MODEL en ${AI_BASE_URL} (botón «Asistente» o Ctrl+J)"
 echo "  Manual:           docs/manual/instalacion.md"

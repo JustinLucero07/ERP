@@ -1,6 +1,6 @@
 'use client';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Plus } from 'lucide-react';
+import { Mail, Plus } from 'lucide-react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useState } from 'react';
 import { DocStatus } from '@/components/doc-status';
@@ -69,6 +69,7 @@ function OrderSheet({ kind, id, onClose, onSaved }: { kind: Kind; id: string | n
   const [lines, setLines] = useState<SalesLine[]>([emptySalesLine()]);
   const [loaded, setLoaded] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [mailing, setMailing] = useState(false);
   const d = doc.data;
   if (d && loaded !== `${d.id}:${d.status}:${d.total}`) {
     setH({ customerId: d.customerId, warehouseId: d.warehouseId, docDate: d.docDate, validUntil: d.validUntil ?? '', notes: d.notes ?? '' });
@@ -92,20 +93,21 @@ function OrderSheet({ kind, id, onClose, onSaved }: { kind: Kind; id: string | n
   });
   if (id && !d) return <Sheet open onClose={onClose} title={LABEL[kind].one}><Spinner /></Sheet>;
   const footer = (() => {
-    if (!d) return <><Button variant="secondary" onClick={() => save()}>Guardar borrador</Button>{kind === 'order' && <Button onClick={() => save((oid) => post(`/sales/orders/${oid}/confirm`).then(() => toast('Pedido confirmado')))}>Guardar y confirmar</Button>}</>;
+    if (!d) return <><Button variant="secondary" onClick={() => save()}>Guardar borrador</Button>{kind === 'order' && <Button onClick={() => save((oid) => post<{ shortages?: Array<{ name: string; missing: string }> }>(`/sales/orders/${oid}/confirm`).then((r) => toast(r.shortages?.length ? `Pedido confirmado y reservado. Falta stock de: ${r.shortages.map((x) => `${x.name} (${fmtQty(x.missing)})`).join(', ')}` : 'Pedido confirmado: mercadería reservada', r.shortages?.length ? 'danger' : 'ok')))}>Guardar y confirmar</Button>}</>;
     if (!can('sales.order.write')) return undefined;
     if (kind === 'quotation') {
       return <>
         {['draft', 'sent', 'accepted'].includes(d.status) && <Button variant="danger" className="mr-auto" onClick={() => action('reject', 'Cotización rechazada')}>Rechazada por el cliente</Button>}
         {draft && <Button variant="secondary" onClick={() => save()}>Guardar</Button>}
-        {d.status === 'draft' && <Button variant="secondary" onClick={() => action('send', 'Marcada como enviada')}>Marcar enviada</Button>}
+        {['draft', 'sent', 'accepted'].includes(d.status) && <Button variant="secondary" onClick={() => setMailing(true)}><Mail className="size-4" />Enviar por correo</Button>}
+        {d.status === 'draft' && <Button variant="ghost" onClick={() => action('send', 'Marcada como enviada')}>Marcar enviada</Button>}
         {['draft', 'sent'].includes(d.status) && <Button variant="secondary" onClick={() => action('accept', 'Cotización aceptada')}>Aceptada</Button>}
         {['sent', 'accepted', 'draft'].includes(d.status) && <Button onClick={() => action('convert', 'Pedido creado desde la cotización')}>Convertir en pedido</Button>}
       </>;
     }
     return <>
       {['draft', 'confirmed'].includes(d.status) && <Button variant="danger" className="mr-auto" onClick={() => run(() => post(`/sales/orders/${id}/cancel`).then(() => toast('Pedido anulado')))}>Anular pedido</Button>}
-      {d.status === 'draft' && <><Button variant="secondary" onClick={() => save()}>Guardar</Button><Button onClick={() => save((oid) => post(`/sales/orders/${oid}/confirm`).then(() => toast('Pedido confirmado')))}>Confirmar</Button></>}
+      {d.status === 'draft' && <><Button variant="secondary" onClick={() => save()}>Guardar</Button><Button onClick={() => save((oid) => post<{ shortages?: Array<{ name: string; missing: string }> }>(`/sales/orders/${oid}/confirm`).then((r) => toast(r.shortages?.length ? `Pedido confirmado y reservado. Falta stock de: ${r.shortages.map((x) => `${x.name} (${fmtQty(x.missing)})`).join(', ')}` : 'Pedido confirmado: mercadería reservada', r.shortages?.length ? 'danger' : 'ok')))}>Confirmar</Button></>}
       {['confirmed', 'partially_delivered'].includes(d.status) && can('sales.delivery.post') && <Button variant="secondary" onClick={() => router.push(`/sales/deliveries?order=${id}`)}>Despachar</Button>}
       {['confirmed', 'partially_delivered', 'delivered'].includes(d.status) && can('sales.invoice.write') && (
         <Button onClick={() => run(async () => { const inv = await post<{ id: string }>('/sales/invoices/from-order', { orderId: id, docDate: today() }); router.push(`/sales/invoices?id=${inv.id}`); })}>Facturar</Button>
@@ -145,6 +147,34 @@ function OrderSheet({ kind, id, onClose, onSaved }: { kind: Kind; id: string | n
         )}
         <Field label="Notas">{(p) => <Textarea {...p} value={h.notes} onChange={(e) => setH({ ...h, notes: e.target.value })} />}</Field>
       </fieldset>
+      {mailing && d && <QuotationMailSheet id={d.id} number={d.number} onClose={() => setMailing(false)} onSent={async () => { setMailing(false); await refresh(); }} />}
+    </Sheet>
+  );
+}
+
+/** E-mails the quotation PDF to the customer (or another address) with an optional message. */
+export function QuotationMailSheet({ id, number, onClose, onSent }: { id: string; number: string | null; onClose(): void; onSent(): Promise<void> | void }) {
+  const toast = useToast();
+  const errorText = useErrorText();
+  const [f, setF] = useState({ to: '', message: '' });
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const send = async () => {
+    setBusy(true); setError(null);
+    try {
+      const r = await post<{ sentTo: string }>(`/sales/quotations/${id}/email`, { to: f.to.trim() || null, message: f.message.trim() || null });
+      toast(`Cotización enviada a ${r.sentTo}`);
+      await onSent();
+    } catch (e) { setError(e instanceof ApiError ? errorText(e) : 'Error inesperado'); } finally { setBusy(false); }
+  };
+  return (
+    <Sheet open onClose={onClose} title={`Enviar la cotización ${number ?? ''}`} description="Se adjunta en PDF y la cotización queda como enviada."
+      footer={<><Button variant="secondary" onClick={onClose}>Cancelar</Button><Button disabled={busy} onClick={send}><Mail className="size-4" />Enviar</Button></>}>
+      {error && <div className="mb-3"><Alert>{error}</Alert></div>}
+      <div className="flex flex-col gap-3">
+        <Field label="Para" hint="Vacío = el correo registrado del cliente">{(p) => <Input {...p} type="email" value={f.to} onChange={(e) => setF({ ...f, to: e.target.value })} />}</Field>
+        <Field label="Mensaje" hint="Opcional">{(p) => <Textarea {...p} rows={5} value={f.message} onChange={(e) => setF({ ...f, message: e.target.value })} />}</Field>
+      </div>
     </Sheet>
   );
 }

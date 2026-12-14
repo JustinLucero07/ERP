@@ -9,7 +9,7 @@ import { ModuleActivationService } from '../modules/module-activation.service.js
 import { PermissionService } from '../security/permission.service.js';
 import type { AccessClaims } from '../security/tokens.js';
 import type { ApiKeyIdentity } from './auth.guard.js';
-import { INPUT_SCHEMAS, type InputSchemas, IS_PUBLIC, MODULE_CODE, REQUIRED_PERMISSION, TENANT_LEVEL } from './decorators.js';
+import { INPUT_SCHEMAS, type InputSchemas, IS_PUBLIC, LONG_RUNNING, MODULE_CODE, REQUIRED_PERMISSION, TENANT_LEVEL } from './decorators.js';
 
 interface Req {
   auth?: AccessClaims;
@@ -67,6 +67,23 @@ export class RequestContextInterceptor implements NestInterceptor {
       : auth
         ? { tenantId: auth.tid, userId: auth.sub, companyId: auth.cid, isTenantAdmin: auth.adm, requestId, system: false }
         : anonymousContext(requestId);
+
+    const checks = async () => {
+      if (auth && !isPublic && !tenantLevel && !ctx.companyId) {
+        throw new DomainError('COMPANY_REQUIRED', 'Seleccione una empresa activa', 'validation');
+      }
+      if (moduleCode && ctx.companyId && !(await this.activation.isEnabled(ctx.companyId, moduleCode))) {
+        throw new DomainError('MODULE_DISABLED', `El módulo ${moduleCode} no está activo para esta empresa`, 'forbidden', { module: moduleCode });
+      }
+      if (permission) await this.permissions.assertCan(permission);
+    };
+    if (this.reflector.getAllAndOverride<boolean>(LONG_RUNNING, targets)) {
+      (req as Req & { erpContext?: RequestContext }).erpContext = ctx;
+      return from((async () => {
+        await this.db.run(ctx, checks);
+        return lastValueFrom(next.handle(), { defaultValue: undefined });
+      })());
+    }
 
     return from(this.db.run(ctx, async () => {
       if (auth && !isPublic && !tenantLevel && !ctx.companyId) {

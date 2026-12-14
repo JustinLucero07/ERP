@@ -1,7 +1,7 @@
 import { Injectable, type OnModuleInit } from '@nestjs/common';
 import { and, asc, desc, eq, gte, inArray, isNull, lt, lte, ne, sql, type SQL } from 'drizzle-orm';
 import { AccountingPortToken } from '@erp/accounting/contracts';
-import { coreTables, DbService, EntityRegistry, EventBus, NumberingService, PartiesService, PortRegistryService, RolesService } from '@erp/core';
+import { coreTables, DbService, EntityRegistry, EventBus, NumberingService, PartiesService, PortRegistryService, RolesService, TemplatesService } from '@erp/core';
 import { InventoryPortToken } from '@erp/inventory/contracts';
 import { dec, DomainError, newId, notFound, todayIn } from '@erp/kernel';
 import { SalesPortToken } from '@erp/sales/contracts';
@@ -24,11 +24,39 @@ export interface CompleteInput {
 }
 
 /** Field services: technicians, crews, checklists, contracts, scheduling without overlaps, work orders, recurring billing. */
+const CERTIFICATE_TEMPLATE = `<header class="head">
+  <div><h1>{{company.legalName}}</h1><p>RUC {{company.taxId}}</p></div>
+  <div class="doc"><h2>CERTIFICADO DE SERVICIO</h2><p class="num">{{record.number}}</p><p>{{date record.completedAt}}</p></div>
+</header>
+<p>Certificamos que realizamos el servicio descrito a continuación:</p>
+<table class="info">
+  <tr><th>Cliente</th><td>{{record.customerName}}</td></tr>
+  {{#if record.siteAddress}}<tr><th>Lugar</th><td>{{record.siteAddress}}</td></tr>{{/if}}
+  <tr><th>Servicio</th><td>{{record.description}}</td></tr>
+  {{#if record.contractNumber}}<tr><th>Contrato</th><td>{{record.contractNumber}}</td></tr>{{/if}}
+  <tr><th>Técnicos</th><td>{{record.technicianNames}}</td></tr>
+  <tr><th>Inicio · fin</th><td>{{date record.startedAt}} · {{date record.completedAt}}</td></tr>
+</table>
+{{#if record.checklist.length}}<h3>Actividades realizadas</h3><ul class="checks">{{#each record.checklist}}<li>{{#if done}}✔{{else}}—{{/if}} {{label}}{{#if notes}} · {{notes}}{{/if}}</li>{{/each}}</ul>{{/if}}
+{{#if record.supplies.length}}<h3>Productos aplicados</h3><table class="lines"><thead><tr><th>Producto</th><th class="r">Cantidad</th></tr></thead><tbody>
+{{#each record.supplies}}<tr><td>{{productName}}{{#if lotCode}} · lote {{lotCode}}{{/if}}</td><td class="r">{{number qty}} {{uom}}</td></tr>{{/each}}</tbody></table>{{/if}}
+{{#if record.observations}}<h3>Observaciones</h3><p>{{record.observations}}</p>{{/if}}
+<div class="sign">{{#if record.signature}}<img src="{{record.signature}}" alt="Firma">{{/if}}<p>{{record.signedByName}}{{#if record.signedById}} · {{record.signedById}}{{/if}}</p><p class="muted">Recibido conforme por el cliente</p></div>`;
+const CERTIFICATE_CSS = `body { font-family: Helvetica, Arial, sans-serif; font-size: 10pt; color: #1d2733; }
+.head { display: flex; justify-content: space-between; border-bottom: 2px solid #0e5a6b; padding-bottom: 8px; margin-bottom: 12px; }
+h1 { font-size: 13pt; margin: 0; } h2 { font-size: 12pt; margin: 0; color: #0e5a6b; } h3 { font-size: 10.5pt; margin: 14px 0 4px; color: #0e5a6b; }
+.doc { text-align: right; } .num { font-weight: bold; margin: 2px 0; }
+table.info { border-collapse: collapse; width: 100%; } .info th { text-align: left; width: 120px; padding: 4px 8px 4px 0; color: #4a5868; font-weight: 500; } .info td { padding: 4px 0; }
+table.lines { width: 100%; border-collapse: collapse; } .lines th { background: #e6f0f2; text-align: left; padding: 5px; } .lines td { padding: 5px; border-bottom: 1px solid #dce2e8; } .r { text-align: right; }
+.checks { list-style: none; padding: 0; margin: 0; } .checks li { padding: 2px 0; }
+.sign { margin-top: 36px; width: 260px; text-align: center; } .sign img { max-height: 90px; max-width: 240px; } .sign p { margin: 2px 0; border-top: 1px solid #1d2733; padding-top: 4px; }
+.sign p + p { border: 0; } .muted { color: #4a5868; font-size: 8.5pt; }`;
+
 @Injectable()
 export class FieldService implements OnModuleInit {
   constructor(
     private readonly db: DbService, private readonly ports: PortRegistryService, private readonly numbering: NumberingService, private readonly events: EventBus,
-    private readonly parties: PartiesService, private readonly entities: EntityRegistry, private readonly roles: RolesService,
+    private readonly parties: PartiesService, private readonly entities: EntityRegistry, private readonly roles: RolesService, private readonly templates: TemplatesService,
   ) {}
 
   onModuleInit(): void {
@@ -277,8 +305,20 @@ export class FieldService implements OnModuleInit {
     const supplies = await this.db.q.select().from(workOrderSupply).where(eq(workOrderSupply.workOrderId, id));
     const products = supplies.length ? await (await this.ports.resolve(InventoryPortToken)).getProducts(supplies.map((s) => s.productId)) : [];
     const [ctr] = r.w.contractId ? await this.db.q.select({ number: contract.number }).from(contract).where(eq(contract.id, r.w.contractId)) : [];
-    return { ...r.w, customerName: r.customerName, contractNumber: ctr?.number ?? null, technicianIds: techs.map((t) => t.technicianId),
+    const techNames = techs.length ? await this.db.q.select({ name: coreTables.party.legalName }).from(technician).innerJoin(coreTables.party, eq(coreTables.party.id, technician.partyId))
+      .where(inArray(technician.id, techs.map((t) => t.technicianId))) : [];
+    return { ...r.w, customerName: r.customerName, contractNumber: ctr?.number ?? null, technicianIds: techs.map((t) => t.technicianId), technicianNames: techNames.map((t) => t.name).join(', '),
       supplies: supplies.map((s) => ({ ...s, productName: products.find((p) => p.id === s.productId)?.name ?? '—', uom: products.find((p) => p.id === s.productId)?.baseUomCode ?? '' })) };
+  }
+
+  /** Service certificate (PDF) of a completed work order, with the customer's signature. Editable template. */
+  async certificatePdf(id: string): Promise<Buffer> {
+    const w = await this.getWorkOrder(id);
+    if (w.status !== 'completed') throw new DomainError('NOT_COMPLETED', 'El certificado se emite cuando la orden está completada', 'business_rule');
+    let tpl = (await this.templates.list(FIELD_ENTITIES.workOrder)).find((t) => t.code === 'CERTIFICADO');
+    tpl ??= await this.templates.create({ entity: FIELD_ENTITIES.workOrder, code: 'CERTIFICADO', name: 'Certificado de servicio', content: CERTIFICATE_TEMPLATE, css: CERTIFICATE_CSS,
+      isDefault: !(await this.templates.defaultFor(FIELD_ENTITIES.workOrder)) });
+    return this.templates.renderPdf(await this.templates.get(tpl.id), id);
   }
 
   async createWorkOrder(input: { customerId: string; contractId?: string | null; siteAddress?: string | null; description: string; scheduledStart: string; scheduledEnd: string;

@@ -115,3 +115,47 @@ export async function openFile(path: string, opts: { method?: string; json?: unk
   }
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
+
+/**
+ * POST that answers with server-sent events (the AI assistant). Calls onEvent for each `data:` message until the stream
+ * ends or `signal` aborts. Same auth and single refresh attempt as the other requests.
+ */
+export async function streamEvents<E>(path: string, body: unknown, onEvent: (e: E) => void, signal?: AbortSignal): Promise<void> {
+  const send = () => fetch(`/api/v1${path}`, {
+    method: 'POST', credentials: 'same-origin', signal,
+    headers: { 'content-type': 'application/json', accept: 'text/event-stream', ...(accessToken ? { authorization: `Bearer ${accessToken}` } : {}) },
+    body: JSON.stringify(body),
+  });
+  let res: Response;
+  try {
+    res = await send();
+    if (res.status === 401 && (await refreshSession())) res = await send();
+  } catch (e) {
+    if ((e as Error).name === 'AbortError') return;
+    throw new ApiError(0, 'NETWORK', 'No se pudo conectar con el servidor');
+  }
+  if (!res.ok || !res.body) {
+    const data = await res.json().catch(() => ({}));
+    const e = data?.error ?? {};
+    throw new ApiError(res.status, e.code ?? `HTTP_${res.status}`, e.message ?? res.statusText, e.details);
+  }
+  const reader = res.body.getReader();
+  const dec = new TextDecoder();
+  let buf = '';
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let i: number;
+      while ((i = buf.indexOf('\n\n')) >= 0) {
+        const block = buf.slice(0, i);
+        buf = buf.slice(i + 2);
+        const data = block.split('\n').filter((l) => l.startsWith('data:')).map((l) => l.slice(5).trimStart()).join('\n');
+        if (data) onEvent(JSON.parse(data) as E);
+      }
+    }
+  } catch (e) {
+    if ((e as Error).name !== 'AbortError') throw e;
+  }
+}

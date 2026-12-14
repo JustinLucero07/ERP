@@ -99,6 +99,7 @@ export class PayrollController {
   @RequirePermission('payroll.run.approve') @Post('runs/:id/approve') @HttpCode(200) approve(@Param('id', ParseUUIDPipe) id: string) { return this.runs.approve(id); }
   @RequirePermission('payroll.run.approve') @Post('runs/:id/pay') @HttpCode(200) @Input({ body: PayBody }) pay(@Param('id', ParseUUIDPipe) id: string, @ValidBody() b: z.infer<typeof PayBody>) { return this.runs.pay(id, b); }
   @RequirePermission('payroll.run.approve') @Post('runs/:id/void') @HttpCode(200) @Input({ body: VoidBody }) voidRun(@Param('id', ParseUUIDPipe) id: string, @ValidBody() b: z.infer<typeof VoidBody>) { return this.runs.void(id, b.reason); }
+  @RequirePermission('payroll.run.approve') @Post('runs/:id/email-payslips') @HttpCode(200) emailPayslips(@Param('id', ParseUUIDPipe) id: string) { return this.runs.emailPayslips(id); }
   @RequirePermission('payroll.run.read') @Get('runs/:id/bank-file') async bankFile(@Param('id', ParseUUIDPipe) id: string) {
     const f = await this.runs.bankFile(id);
     const buf = Buffer.from(f.content, 'utf8');

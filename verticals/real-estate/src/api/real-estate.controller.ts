@@ -54,6 +54,10 @@ export class RealEstateController {
   @RequirePermission('real_estate.collection.write') @Post('leases/:id/deposit') @HttpCode(200)
   @Input({ body: z.object({ date, method, bankAccountId: opt(z.uuid()), reference: opt(z.string().max(60)) }) })
   deposit(@Param('id', ParseUUIDPipe) id: string, @ValidBody() b: { date: string; method: z.infer<typeof method>; bankAccountId?: string | null; reference?: string | null }) { return this.svc.collectDeposit(id, b); }
+  @RequirePermission('real_estate.contract.write') @Post('leases/:id/renew') @HttpCode(200)
+  @Input({ body: z.object({ months: z.number().int().min(1).max(240).nullable().optional(), rent: z.string().regex(/^\d+(\.\d{1,2})?$/).nullable().optional(),
+    increasePct: z.string().regex(/^-?\d+(\.\d{1,4})?$/).nullable().optional(), notes: z.string().max(500).nullable().optional() }) })
+  renew(@Param('id', ParseUUIDPipe) id: string, @ValidBody() b: { months?: number | null; rent?: string | null; increasePct?: string | null; notes?: string | null }) { return this.svc.renewLease(id, b); }
   @RequirePermission('real_estate.contract.write') @Post('leases/:id/terminate') @HttpCode(200) @Input({ body: z.object({ date, reason: z.string().trim().min(3).max(500) }) })
   terminate(@Param('id', ParseUUIDPipe) id: string, @ValidBody() b: { date: string; reason: string }) { return this.svc.terminateLease(id, b); }
 

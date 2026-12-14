@@ -32,9 +32,24 @@ function AgendaPage() {
   const q = useQuery({ queryKey: ['appointments', week, practitionerId], enabled: !!practitionerId,
     queryFn: () => get<Appointment[]>('/optics/appointments', { from: days[0], to: days[6], practitionerId }) });
   const p = prs.data?.find((x) => x.id === practitionerId);
+  const qc = useQueryClient();
+  const toast = useToast();
+  const errorText = useErrorText();
+  const [dragging, setDragging] = useState<string | null>(null);
+  const [over, setOver] = useState<string | null>(null);
+  const canMove = can('optics.appointment.write');
+  /** Moves an appointment to another day at the same hour (the server checks the schedule and overlaps). */
+  const moveTo = async (id: string, day: string) => {
+    const a = q.data?.find((x) => x.id === id);
+    if (!a || localDate(a.startsAt) === day) return;
+    const startsAt = new Date(Date.parse(a.startsAt) + Date.parse(`${day}T12:00:00Z`) - Date.parse(`${localDate(a.startsAt)}T12:00:00Z`)).toISOString();
+    try { await post(`/optics/appointments/${id}/reschedule`, { startsAt }); toast(`Cita de ${a.patientName} movida al ${dayLabel(day)}`); }
+    catch (e) { toast(e instanceof ApiError ? errorText(e) : 'No se pudo mover la cita', 'danger'); }
+    await qc.invalidateQueries({ queryKey: ['appointments'] });
+  };
   return (
     <>
-      <PageHeader title="Agenda" description="Citas por profesional, dentro de su horario y sin cruces. Desde la cita se abre la atención y se factura la consulta."
+      <PageHeader title="Agenda" description="Citas por profesional, dentro de su horario y sin cruces. Arrastre una cita a otro día para reprogramarla; desde la cita se abre la atención y se factura."
         actions={can('optics.appointment.write') && <Button onClick={() => setNewOn(today())}><Plus className="size-4" />Nueva cita</Button>} />
       <div className="mb-3 flex items-center gap-2">
         <Button variant="secondary" size="sm" aria-label="Semana anterior" onClick={() => setWeek(addDaysIso(week, -7))}><ChevronLeft className="size-4" /></Button>
@@ -49,7 +64,9 @@ function AgendaPage() {
             const items = (q.data ?? []).filter((a) => localDate(a.startsAt) === d);
             const works = p?.schedule.filter((b) => b.weekday === i + 1) ?? [];
             return (
-              <div key={d} className={cn('flex min-h-72 flex-col gap-1.5 rounded-lg border border-line bg-surface p-2', d === today() && 'border-primary', !works.length && 'bg-paper')}>
+              <div key={d} className={cn('flex min-h-72 flex-col gap-1.5 rounded-lg border border-line bg-surface p-2 transition-colors', d === today() && 'border-primary', !works.length && 'bg-paper', over === d && dragging && 'border-primary bg-primary-wash/60')}
+                onDragOver={(e) => { if (dragging) { e.preventDefault(); setOver(d); } }} onDragLeave={() => setOver((o) => (o === d ? null : o))}
+                onDrop={(e) => { e.preventDefault(); const id = e.dataTransfer.getData('text/plain'); setOver(null); setDragging(null); if (id) void moveTo(id, d); }}>
                 <div className="flex items-center justify-between">
                   <span className={cn('text-sm font-medium capitalize', d === today() ? 'text-primary' : 'text-ink-soft')}>{dayLabel(d)}</span>
                   {can('optics.appointment.write') && <button type="button" aria-label={`Nueva cita el ${dayLabel(d)}`} className="text-ink-faint hover:text-ink" onClick={() => setNewOn(d)}><Plus className="size-3.5" /></button>}
@@ -57,7 +74,10 @@ function AgendaPage() {
                 <span className="text-xs text-ink-faint">{works.length ? works.map((b) => `${b.startTime}–${b.endTime}`).join(' · ') : 'Sin atención'}</span>
                 {items.map((a) => (
                   <button key={a.id} type="button" onClick={() => setSel(a.id)}
+                    draggable={canMove && ['scheduled', 'confirmed'].includes(a.status)} onDragStart={(e) => { e.dataTransfer.setData('text/plain', a.id); e.dataTransfer.effectAllowed = 'move'; setDragging(a.id); }}
+                    onDragEnd={() => { setDragging(null); setOver(null); }}
                     className={cn('rounded border border-line border-l-4 bg-paper px-2 py-1 text-left text-sm hover:bg-ink/5', a.status === 'cancelled' && 'opacity-50 line-through',
+                      canMove && ['scheduled', 'confirmed'].includes(a.status) && 'cursor-grab active:cursor-grabbing', dragging === a.id && 'opacity-50',
                       { scheduled: 'border-l-primary', confirmed: 'border-l-primary', attended: 'border-l-ok', no_show: 'border-l-warn', cancelled: 'border-l-danger' }[a.status])}>
                     <span className="num font-medium">{fmtTime(a.startsAt)}</span> <span className="text-xs text-ink-faint">{a.typeName}</span>
                     <span className="block truncate">{a.patientName}</span>

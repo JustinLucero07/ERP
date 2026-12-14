@@ -23,6 +23,8 @@ const SwitchBody = z.object({ companyId: z.uuid() });
 const CodeBody = z.object({ code: z.string().regex(/^\d{6}$/) });
 const DisableMfaBody = z.object({ code: z.string().regex(/^\d{6}$/), password: z.string().min(1) });
 const ChangePasswordBody = z.object({ currentPassword: z.string().min(1), newPassword: PasswordSchema });
+const ForgotBody = z.object({ email: z.email().max(200) });
+const ResetBody = z.object({ token: z.string().min(20).max(200), password: PasswordSchema });
 
 /** Simple in-memory limiter (per IP) on top of the per-account lockout. */
 class AttemptLimiter {
@@ -54,6 +56,26 @@ export class AuthController {
     const result = await this.auth.login(body.email, body.password, body.companyId, meta(req));
     if (result.kind === 'mfa') return { mfaRequired: true, mfaToken: result.mfaToken };
     return this.sessionResponse(result.session, res);
+  }
+
+  @Public()
+  @Post('auth/password/forgot')
+  @HttpCode(200)
+  @Input({ body: ForgotBody })
+  async forgot(@ValidBody() body: z.infer<typeof ForgotBody>, @Req() req: HttpReq) {
+    this.rateLimit(req);
+    await this.auth.requestPasswordReset(body.email, meta(req).ip ?? null);
+    return { ok: true, message: 'Si el correo está registrado, recibirá un enlace para restablecer su contraseña.' };
+  }
+
+  @Public()
+  @Post('auth/password/reset')
+  @HttpCode(200)
+  @Input({ body: ResetBody })
+  async reset(@ValidBody() body: z.infer<typeof ResetBody>, @Req() req: HttpReq) {
+    this.rateLimit(req);
+    await this.auth.resetPassword(body.token, body.password);
+    return { ok: true };
   }
 
   @Public()

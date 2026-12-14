@@ -4,7 +4,7 @@ import { coreTables, DbService, EventBus } from '@erp/core';
 import { Decimal, dec, DomainError, newId } from '@erp/kernel';
 import { type LotMove, type PostedMove, type PostMovesInput, type SourceMove, type StockLevel, StockBelowMinimum, type StockMoveRequest, StockMovementPosted } from '../contracts/index.js';
 import { applyIn, applyOutAverage, applyOutFifo, type Layer, type Valuation } from '../domain/costing.js';
-import { costLayer, kitComponent, lot, product, productUom, productWarehouse, stockBalance, stockMove, valuation } from '../infrastructure/schema.js';
+import { costLayer, kitComponent, lot, product, productUom, productWarehouse, reservation, stockBalance, stockMove, valuation } from '../infrastructure/schema.js';
 import { InventorySettingsService } from './settings.service.js';
 
 type Product = typeof product.$inferSelect;
@@ -86,7 +86,25 @@ export class StockEngine {
     if (warehouseId) conds.push(eq(stockBalance.warehouseId, warehouseId));
     const rows = await this.db.q.select({ productId: stockBalance.productId, warehouseId: stockBalance.warehouseId, qty: sql<string>`sum(${stockBalance.qty})` })
       .from(stockBalance).where(and(...conds)).groupBy(stockBalance.productId, stockBalance.warehouseId);
-    return rows.map((r) => ({ productId: r.productId, warehouseId: r.warehouseId, qty: dec(r.qty).toString() }));
+    const rconds = [eq(reservation.companyId, this.db.companyId), inArray(reservation.productId, productIds)];
+    if (warehouseId) rconds.push(eq(reservation.warehouseId, warehouseId));
+    const res = await this.db.q.select({ productId: reservation.productId, warehouseId: reservation.warehouseId, qty: sql<string>`sum(${reservation.qty})` })
+      .from(reservation).where(and(...rconds)).groupBy(reservation.productId, reservation.warehouseId);
+    const reservedOf = (p: string, w: string) => dec(res.find((x) => x.productId === p && x.warehouseId === w)?.qty ?? 0);
+    const out = rows.map((r) => ({ productId: r.productId, warehouseId: r.warehouseId, qty: dec(r.qty).toString(), reserved: reservedOf(r.productId, r.warehouseId).toString(),
+      available: dec(r.qty).minus(reservedOf(r.productId, r.warehouseId)).toString() }));
+    // reserved without any stock yet (e.g. ordered before receiving)
+    for (const x of res) if (!out.some((o) => o.productId === x.productId && o.warehouseId === x.warehouseId)) out.push({ productId: x.productId, warehouseId: x.warehouseId, qty: '0', reserved: dec(x.qty).toString(), available: dec(x.qty).negated().toString() });
+    return out;
+  }
+
+  async setReservations(sourceEntity: string, sourceId: string, lines: Array<{ productId: string; warehouseId: string; qty: string; sourceLineId?: string | null }>) {
+    await this.db.q.delete(reservation).where(and(eq(reservation.companyId, this.db.companyId), eq(reservation.sourceEntity, sourceEntity), eq(reservation.sourceId, sourceId)));
+    const keep = lines.filter((l) => dec(l.qty).gt(0));
+    if (keep.length) {
+      await this.db.q.insert(reservation).values(keep.map((l) => ({ id: newId(), companyId: this.db.companyId, productId: l.productId, warehouseId: l.warehouseId,
+        qty: dec(l.qty).toString(), sourceEntity, sourceId, sourceLineId: l.sourceLineId ?? null })));
+    }
   }
 
   async lotMoves(productId: string, lotCode: string): Promise<LotMove[]> {

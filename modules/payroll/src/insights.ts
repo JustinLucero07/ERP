@@ -1,7 +1,10 @@
 import { Injectable } from '@nestjs/common';
-import { sql } from 'drizzle-orm';
-import type { DatasetDef, WidgetData, WidgetProvider } from '@erp/module-sdk';
-import { DbService } from '@erp/core';
+import { and, eq, or, sql } from 'drizzle-orm';
+import type { DatasetDef, ImportHandler, ImportUnit, WidgetData, WidgetProvider } from '@erp/module-sdk';
+import { coreTables, DbService } from '@erp/core';
+import { DomainError } from '@erp/kernel';
+import { RunsService } from './application/runs.service.js';
+import { employee } from './infrastructure/schema.js';
 
 export const PAYROLL_DATASETS: DatasetDef[] = [{
   code: 'payroll.payslip_lines', label: 'Roles de pago (detalle por concepto)', description: 'Ingresos, descuentos, aportes y provisiones de los roles aprobados', permission: 'payroll.run.read', dateField: 'periodEnd',
@@ -26,5 +29,22 @@ export class PayrollWidget implements WidgetProvider {
     const [active] = (await this.db.q.execute(sql`select count(*)::int as n from payroll.employee where status = 'active'`)).rows as Array<{ n: number }>;
     if (!last) return { kind: 'kpi', format: 'number', value: active!.n, caption: 'Empleados activos; aún no hay roles aprobados', link: '/payroll/employees' };
     return { kind: 'kpi', format: 'money', value: Number(last.total_net) + Number(last.total_employer), caption: `Costo del rol ${last.number} (neto + aportes patronales) · ${active!.n} empleado(s) activo(s)`, link: '/payroll/runs' };
+  }
+}
+
+/** Novelties of a payroll run (overtime, commissions, advances…) from a spreadsheet: employee, variable code, value. */
+@Injectable()
+export class NoveltiesImporter implements ImportHandler {
+  constructor(private readonly db: DbService, private readonly runs: RunsService) {}
+  async importUnit(unit: ImportUnit, params: Record<string, string>) {
+    const items: Array<{ employeeId: string; inputCode: string; value: string }> = [];
+    for (const [i, r] of unit.rows.entries()) {
+      const who = String(r.employee).trim();
+      const [e] = await this.db.q.select({ id: employee.id }).from(employee).innerJoin(coreTables.party, eq(coreTables.party.id, employee.partyId))
+        .where(and(eq(employee.companyId, this.db.companyId), or(eq(employee.code, who), eq(coreTables.party.idNumber, who))));
+      if (!e) throw new DomainError('VALIDATION', `Fila ${unit.lines[i]}: empleado desconocido ${who} (use su código o cédula)`, 'validation', { issues: [{ path: 'employee', message: 'Desconocido' }] });
+      items.push({ employeeId: e.id, inputCode: String(r.input).trim().toUpperCase(), value: String(r.value) });
+    }
+    await this.runs.setNovelties(params.run!, items);
   }
 }

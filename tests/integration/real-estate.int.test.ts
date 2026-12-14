@@ -102,6 +102,21 @@ describe('Fase 6b — inmobiliaria: arriendos con garantía e incremento, ventas
     expect(inc.find((r: { code: string }) => r.code === 'CB-301')).toMatchObject({ billed: '3252.00', collected: '1000.00' }); // 4 × 800 + 12 fee + 40 repair
   });
 
+  it('renews the lease in one step: same tenant and terms, last rent plus the increase, deposit carried over', async () => {
+    const r = await x.admin.post(`/real-estate/leases/${ids.lease}/renew`, { months: 12, increasePct: '3' });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect(r.body).toMatchObject({ status: 'active', startDate: '2027-03-01', endDate: '2028-02-29', rent: '865.200000', renewedFromId: ids.lease, tenantName: 'Lucía Andrade' });
+    expect(r.body.depositCollectionId).toBeTruthy();
+    expect(r.body.installments).toHaveLength(12);
+    expect((await x.admin.post(`/real-estate/leases/${ids.lease}/renew`, {})).body.error.code).toBe('ALREADY_RENEWED');
+    ids.renewal = r.body.id;
+  });
+
+  it('ending one of two active contracts of a property keeps it rented', async () => {
+    expect((await x.admin.post(`/real-estate/leases/${ids.renewal}/terminate`, { date: '2027-03-01', reason: 'El inquilino no seguirá' })).body.status).toBe('terminated');
+    expect((await x.admin.get(`/real-estate/properties/${ids.apt}`)).body.status).toBe('rented'); // the original lease is still active
+  });
+
   it('terminates the lease early: future installments are cancelled and the unit is available again', async () => {
     const t = await x.admin.post(`/real-estate/leases/${ids.lease}/terminate`, { date: '2026-06-30', reason: 'Traslado laboral del inquilino' });
     expect(t.body.status).toBe('terminated');

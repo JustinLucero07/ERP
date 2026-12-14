@@ -13,6 +13,9 @@ export class InventoryPortService implements InventoryPort {
   reverseSource(sourceEntity: string, sourceId: string, date: string, reason: PostMovesInput['reason'], detail?: string | null) { return this.engine.reverseSource(sourceEntity, sourceId, date, reason, detail); }
   sourceMoves(sourceEntity: string, sourceId: string) { return this.engine.sourceMoves(sourceEntity, sourceId); }
   stockOf(productIds: string[], warehouseId?: string | null) { return this.engine.stockOf(productIds, warehouseId); }
+  setReservations(sourceEntity: string, sourceId: string, lines: Array<{ productId: string; warehouseId: string; qty: string; sourceLineId?: string | null }>) {
+    return this.engine.setReservations(sourceEntity, sourceId, lines);
+  }
   lotMoves(productId: string, lotCode: string) { return this.engine.lotMoves(productId, lotCode); }
   getProducts(ids: string[]) { return this.catalog.productInfo(ids); }
   toBaseQty(productId: string, uomId: string, qty: string) { return this.catalog.toBaseQty(productId, uomId, qty); }

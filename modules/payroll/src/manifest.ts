@@ -11,9 +11,9 @@ import { RunsService } from './application/runs.service.js';
 import { PayrollDataPortToken, PayrollRulesPort } from './contracts/index.js';
 import { PayrollDataService } from './application/payroll-data.service.js';
 import { GenericPayrollRules } from './domain/generic-rules-provider.js';
-import { PAYROLL_DATASETS, PayrollWidget } from './insights.js';
+import { NoveltiesImporter, PAYROLL_DATASETS, PayrollWidget } from './insights.js';
 
-const providers = [PayrollWidget, PayrollDataService, EmployeesService, ConceptsService, RunsService, LeavesService, SettlementsService, GenericPayrollRules, PayrollCompanyCreated, PayrollModuleEnabled];
+const providers = [NoveltiesImporter, PayrollWidget, PayrollDataService, EmployeesService, ConceptsService, RunsService, LeavesService, SettlementsService, GenericPayrollRules, PayrollCompanyCreated, PayrollModuleEnabled];
 
 @Module({ imports: [CoreModule], controllers: [PayrollController], providers, exports: providers })
 export class PayrollModule {}
@@ -27,6 +27,13 @@ export const payrollManifest = defineModule({
   migrationsDir: fileURLToPath(new URL('../migrations', import.meta.url)),
   nestModule: PayrollModule,
   datasets: PAYROLL_DATASETS,
+  importers: [{
+    code: 'payroll.novelties', label: 'Novedades del rol de pagos', description: 'Horas extra, comisiones, anticipos y demás variables por empleado, desde Excel.',
+    permission: 'payroll.run.write', handler: NoveltiesImporter, unit: 'all', order: 60, contextual: true,
+    columns: [{ key: 'employee', header: 'Código o cédula del empleado', type: 'text', required: true }, { key: 'input', header: 'Variable (p. ej. HORAS_50)', type: 'text', required: true },
+      { key: 'value', header: 'Valor', type: 'number', required: true }],
+    params: [{ key: 'run', label: 'el rol de pagos', type: 'text', required: true }],
+  }],
   widgets: [{ code: 'payroll.cost', label: 'Nómina', permission: 'payroll.run.read', size: 'sm', order: 40, provider: PayrollWidget }],
   provides: [{ port: PayrollRulesPort, implementation: GenericPayrollRules }, { port: PayrollDataPortToken, implementation: PayrollDataService }],
   entities: [

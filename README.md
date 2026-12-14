@@ -3,7 +3,7 @@
 ERP multiempresa, modular y adaptable por configuración. Núcleo genérico + módulos funcionales + verticales por industria
 + localización por país (primera: Ecuador).
 
-**Estado:** Fases 0–8 entregadas y Fase 9a (SRI al día: nota de débito, guía de remisión, liquidación de compra, anulaciones, ATS, RDEP, formularios 103/104) pendiente de revisión. Siguiente: 9b (mejoras), 9c (asistente con IA) y 9d (acabado y prueba de instalación).
+**Estado:** Fases 0–9 entregadas: núcleo, metadata, operación completa (inventario, compras, ventas, contabilidad, bancos, nómina), verticales, reportes e importación, despliegue con Docker, SRI al día (ND, guía, liquidación, ATS, RDEP, 103/104), asistente con IA y acabado de diseño. Fase 9 pendiente de revisión.
 
 ## Puesta en marcha (desarrollo)
 
@@ -185,6 +185,7 @@ de Caddy con HTTPS automático y crea el administrador general (la contraseña s
 
 - [Manual de instalación y operación](docs/manual/instalacion.md)
 - [Manual de usuario por módulo](docs/manual/usuario/README.md)
+- Asistente IA: `sudo ./install.sh --ai` (modelo en el mismo servidor) o `infra/ai/install-ai.sh` en un servidor aparte (p. ej. Hostinger KVM 2).
 
 ## Tests
 

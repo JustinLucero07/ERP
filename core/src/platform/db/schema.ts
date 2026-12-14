@@ -138,6 +138,16 @@ export const userCompany = core.table('user_company', {
   createdAt: ts('created_at').notNull().defaultNow(),
 }, (t) => [primaryKey({ columns: [t.userId, t.companyId] })]);
 
+export const passwordReset = core.table('password_reset', {
+  id: uuid('id').primaryKey(),
+  userId: uuid('user_id').notNull(),
+  tokenHash: text('token_hash').notNull(),
+  expiresAt: ts('expires_at').notNull(),
+  usedAt: ts('used_at'),
+  requestedIp: text('requested_ip'),
+  createdAt: ts('created_at').notNull().defaultNow(),
+});
+
 export const refreshToken = core.table('refresh_token', {
   id: uuid('id').primaryKey(),
   userId: uuid('user_id').notNull(),

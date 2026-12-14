@@ -107,7 +107,9 @@
     "setupWizard": "Nueva empresa (asistente)",
     "debitNotes": "Notas de débito",
     "waybills": "Guías de remisión",
-    "filings": "Anexos y declaraciones"
+    "filings": "Anexos y declaraciones",
+    "assistant": "Asistente IA",
+    "assistantKnowledge": "Conocimiento y modelo"
   },
   "partyRole": {
     "customer": "Cliente",

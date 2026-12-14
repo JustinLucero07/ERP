@@ -6,6 +6,7 @@ export const IS_PUBLIC = 'erp:public';
 export const TENANT_LEVEL = 'erp:tenant-level';
 export const REQUIRED_PERMISSION = 'erp:permission';
 export const MODULE_CODE = 'erp:module';
+export const LONG_RUNNING = 'erp:long-running';
 export const INPUT_SCHEMAS = 'erp:input';
 
 /** No authentication required. */
@@ -20,6 +21,12 @@ export const RequirePermission = (permission: string) =>
 
 /** Marks a controller as belonging to a module: requests fail with MODULE_DISABLED when it is off for the company. */
 export const ModuleCode = (code: string) => SetMetadata(MODULE_CODE, code);
+/**
+ * The handler is not wrapped in a database transaction (e.g. a streamed AI answer that lasts minutes): authentication,
+ * module and permission checks still run in a short transaction first; the handler gets the context with @ReqContext()
+ * and opens its own short transactions (DbService.runIsolated) for each step.
+ */
+export const LongRunning = () => SetMetadata(LONG_RUNNING, true);
 
 export interface InputSchemas {
   body?: z.ZodType;
@@ -53,10 +60,13 @@ export function Input(schemas: InputSchemas) {
   return applyDecorators(...decorators);
 }
 
-interface ValidatedRequest { validated?: { body?: unknown; query?: unknown } }
+interface ValidatedRequest { validated?: { body?: unknown; query?: unknown }; erpContext?: unknown }
 
 export const ValidBody = createParamDecorator((_: unknown, ctx: ExecutionContext) =>
   ctx.switchToHttp().getRequest<ValidatedRequest>().validated?.body);
+
+/** RequestContext of the current call (for @LongRunning() handlers). */
+export const ReqContext = createParamDecorator((_: unknown, ctx: ExecutionContext) => ctx.switchToHttp().getRequest<ValidatedRequest>().erpContext);
 
 export const ValidQuery = createParamDecorator((_: unknown, ctx: ExecutionContext) =>
   ctx.switchToHttp().getRequest<ValidatedRequest>().validated?.query ?? {});

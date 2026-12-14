@@ -1,6 +1,6 @@
 'use client';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { X } from 'lucide-react';
+import { FileText, X } from 'lucide-react';
 import { useState } from 'react';
 import { AttachmentsPanel } from '@/components/attachments';
 import { EntriesPanel } from '@/components/entries-panel';
@@ -12,7 +12,7 @@ import { Alert, Badge, Section, Spinner } from '@/components/ui/misc';
 import { Sheet } from '@/components/ui/sheet';
 import { DataTable } from '@/components/ui/table';
 import { useToast } from '@/components/ui/toast';
-import { ApiError, get, post } from '@/lib/api';
+import { ApiError, get, openFile, post } from '@/lib/api';
 import { fmtMoney, fmtQty } from '@/lib/format';
 import { useWarehouses } from '@/lib/inventory';
 import { useCustomers } from '@/lib/sales';
@@ -110,6 +110,7 @@ export function WorkOrderSheet({ id, onClose }: { id: string; onClose(): void })
   return (
     <Sheet open onClose={onClose} wide title={w ? `Orden de trabajo ${w.number}` : 'Orden de trabajo'} description={w ? `${w.customerName}${w.contractNumber ? ` · contrato ${w.contractNumber}` : ''}` : undefined}
       footer={w && <>
+        {w.status === 'completed' && <Button variant="secondary" onClick={() => void openFile(`/field-services/work-orders/${id}/certificate`)}><FileText className="size-4" />Certificado (PDF)</Button>}
         {w.status === 'scheduled' && can('field_services.work_order.execute') && <Button variant="secondary" onClick={() => void run(() => post(`/field-services/work-orders/${id}/start`), 'Visita iniciada')}>Iniciar</Button>}
         {open && can('field_services.work_order.execute') && !done && <Button onClick={() => setDone({ checklist: Object.fromEntries(w.checklist.map((c) => [c.key, c.done])), observations: w.observations ?? '', laborHours: '',
           supplies: [], signName: '', signId: '', signature: null, extraProductId: '', extraLabel: '', extraAmount: '' })}>Completar visita…</Button>}

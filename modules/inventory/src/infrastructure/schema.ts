@@ -118,3 +118,9 @@ export const stockCountLine = inv.table('stock_count_line', {
 });
 
 export const zero = sql`0`;
+
+export const reservation = inv.table('reservation', {
+  id: uuid('id').primaryKey(), companyId: uuid('company_id').notNull(), productId: uuid('product_id').notNull(), warehouseId: uuid('warehouse_id').notNull(),
+  qty: num('qty').notNull(), sourceEntity: text('source_entity').notNull(), sourceId: uuid('source_id').notNull(), sourceLineId: uuid('source_line_id'),
+  createdAt: ts('created_at').notNull().defaultNow(),
+});

@@ -1,0 +1,22 @@
+{$SITE_ADDRESS} {
+	encode gzip
+	# only the ERP (which knows the token) may use the model
+	@authorized header Authorization "Bearer {$AI_TOKEN}"
+	handle @authorized {
+		@allowed path /api/chat /api/embed /api/tags /api/version
+		handle @allowed {
+			reverse_proxy ollama:11434 {
+				flush_interval -1
+				transport http {
+					read_timeout 10m
+				}
+			}
+		}
+		respond 404
+	}
+	respond "Unauthorized" 401
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+}

@@ -1,4 +1,4 @@
-import { Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Put } from '@nestjs/common';
+import { Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, StreamableFile } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { z } from 'zod';
 import { Input, ModuleCode, RequirePermission, ValidBody, ValidQuery } from '@erp/core';
@@ -68,6 +68,11 @@ export class FieldController {
   @RequirePermission('field_services.work_order.schedule') @Post('work-orders/:id/assign') @HttpCode(200) @Input({ body: AssignBody })
   assign(@Param('id', ParseUUIDPipe) id: string, @ValidBody() b: z.infer<typeof AssignBody>) { return this.svc.assign(id, b); }
   @RequirePermission('field_services.work_order.execute') @Post('work-orders/:id/start') @HttpCode(200) start(@Param('id', ParseUUIDPipe) id: string) { return this.svc.start(id); }
+  @RequirePermission('field_services.work_order.read') @Get('work-orders/:id/certificate')
+  async certificate(@Param('id', ParseUUIDPipe) id: string) {
+    const pdf = await this.svc.certificatePdf(id);
+    return new StreamableFile(pdf, { type: 'application/pdf', disposition: 'inline; filename="certificado.pdf"', length: pdf.length });
+  }
   @RequirePermission('field_services.work_order.execute') @Post('work-orders/:id/complete') @HttpCode(200) @Input({ body: CompleteBody })
   complete(@Param('id', ParseUUIDPipe) id: string, @ValidBody() b: z.infer<typeof CompleteBody>) { return this.svc.complete(id, b); }
   @RequirePermission('field_services.work_order.schedule') @Post('work-orders/:id/cancel') @HttpCode(200) @Input({ body: z.object({ reason: z.string().trim().min(3).max(300) }) })

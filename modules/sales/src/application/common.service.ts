@@ -28,10 +28,11 @@ export class SalesCommon {
   company() {
     return this.db.memo(`sales-company:${this.db.companyId}`, async () => {
       const [c] = await this.db.q.select().from(coreTables.company).where(eq(coreTables.company.id, this.db.companyId));
-      return { baseCurrency: c!.baseCurrency, timezone: c!.timezone, decimals: Number((c!.settings as { amountDecimals?: number }).amountDecimals ?? 2), legalName: c!.legalName };
+      return { baseCurrency: c!.baseCurrency, timezone: c!.timezone, decimals: Number((c!.settings as { amountDecimals?: number }).amountDecimals ?? 2), legalName: c!.legalName, tradeName: c!.tradeName };
     });
   }
 
+  async customerEmail(partyId: string): Promise<string | null> { return (await this.parties.get(partyId)).email ?? null; }
   async today() { return todayIn((await this.company()).timezone); }
 
   addDays(date: string, days: number) {

@@ -15,7 +15,7 @@ Roles incluidos: *recepción de clínica* (agenda, pacientes, cobro) y *profesio
 ## Atención
 
 1. **Agenda:** elija profesional y día; los espacios libres aparecen según su horario. Clic en un espacio → paciente → motivo.
-   El sistema no permite citas superpuestas.
+   El sistema no permite citas superpuestas. Para reprogramar, **arrastre la cita a otro día**.
 2. **Pacientes → Nuevo** (o desde la cita): datos personales (crea o reutiliza el tercero). La ficha muestra la historia completa.
 3. **Consulta:** el profesional abre la cita, llena la plantilla y la **refracción** (esfera, cilindro, eje, adición, DIP por
    ojo; el sistema valida rangos y pasos). **Firmar** cierra la consulta: una consulta firmada **no se modifica**, solo se

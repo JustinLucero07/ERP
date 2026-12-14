@@ -1,6 +1,6 @@
 # Fase 9 — Ecuador al día, mejoras, asistente con IA y acabado profesional
 
-> **Estado:** 9a entregada, pendiente de revisión. 9b, 9c y 9d por construir.
+> **Estado:** 9a, 9b, 9c y 9d entregadas, pendientes de revisión. Queda validar la instalación en un servidor real (local con `install.sh --local` y luego la KVM 2).
 
 Normativa revisada el 2026-12-09 en las fuentes oficiales del SRI:
 - Ficha técnica de comprobantes electrónicos, esquema offline **v2.34** (27/07/2026).
@@ -100,3 +100,39 @@ Se divide en cuatro entregas, cada una con su aprobación.
 - **Plantilla RIDE:** se actualiza sola si la empresa nunca la editó (versión 1); si la personalizó, conserva la suya.
 - **Pendiente de confirmar con un contador:** si el ATS debe incluir las ventas electrónicas (opción en pantalla) y el formato
   vigente del formulario 107 (el PDF muestra los valores por concepto, sin números de casillero).
+
+## 9b — Cómo quedó
+
+| Mejora | Implementación |
+|---|---|
+| Recuperar contraseña | `core.password_reset` (solo el hash del token), enlace de 30 min y un uso, máximo 3 por hora, misma respuesta exista o no la cuenta; al cambiarla se revocan las sesiones. Pantallas `/forgot-password` y `/reset-password`. |
+| Cotización por correo | Plantilla editable `COTIZACION` (se crea sola si falta), PDF adjunto, marca la cotización como enviada. |
+| Roles de pago por correo | Cada empleado recibe su rol en PDF; la respuesta lista quién no tiene correo. |
+| Importar desde Excel | Importadores *contextuales* (`contextual: true` en el manifest): novedades de nómina y conteo de toma física, abiertos desde su documento con el parámetro ya puesto. Vista previa con errores por fila, todo o nada. |
+| Reservas de stock | `inventory.reservation`; el pedido declara su reserva completa con `InventoryPort.setReservations` (idempotente) al confirmar, despachar, facturar y anular. Existencias muestra lo reservado; al confirmar se avisan los faltantes. |
+| Renovar arriendo | `renewed_from_id`; el contrato nuevo se crea y activa en un paso (canon = el más alto del cronograma + incremento), la garantía pasa al nuevo. Terminar un contrato no libera la propiedad si otro contrato activo la ocupa. |
+| Certificado de servicio | Plantilla editable `CERTIFICADO` con checklist, productos aplicados y firma del cliente. |
+| Arrastrar para reprogramar | Calendario de servicios y agenda clínica; el servidor valida horarios y cruces. |
+
+## 9c — Cómo quedó
+
+- Módulo `modules/assistant` (siempre activo). Herramientas de solo lectura: `buscar_en_manual`, `fuentes_de_datos`, `consultar_datos`
+  (sobre el `ReportingPort` nuevo, que aplica el permiso de cada fuente) y las que declaran los módulos (`assistantTools`; ejemplo:
+  `sales.customer_balance`).
+- Conocimiento: manuales de `docs/manual` (también dentro de la imagen) y notas por empresa; búsqueda híbrida (texto completo en
+  español + vectores en `real[]` con similitud coseno, fusionadas por rango recíproco). Para miles de documentos, migrar a pgvector.
+- Chat por SSE con `@LongRunning()` (nuevo en el núcleo): cada paso abre su propia transacción corta, así un modelo lento nunca
+  retiene una transacción. Historial por usuario, llamadas a herramientas guardadas.
+- Proveedores: Ollama nativo (`think: false` para respuestas rápidas) y cualquier API compatible con OpenAI. Sin modelo, responde
+  con las secciones del manual.
+- Infraestructura: `install.sh --ai` (Ollama en el mismo servidor) e `infra/ai/install-ai.sh` (KVM 2 con HTTPS y token).
+- Probado con un modelo simulado determinista (`tests/integration/fake-llm.ts`): herramientas, permisos, historial, notas y modo sin modelo.
+
+## 9d — Cómo quedó
+
+- Barra superior con búsqueda/paleta de comandos (`Ctrl+K`), botón del asistente (`Ctrl+J`) y notificaciones; menú lateral con
+  grupos plegables que recuerdan su estado; menú tipo cajón en celular y tableta.
+- Componentes base: campos con anillo de foco y hover, botones con profundidad y respuesta al presionar, encabezados de tabla más
+  legibles, fila seleccionada marcada, estados vacíos con icono, esqueletos de carga, fondo difuminado en paneles.
+- Pantalla de ingreso, recuperación y nueva contraseña con un diseño común.
+- Animaciones cortas y solo si el sistema no pide reducir el movimiento.

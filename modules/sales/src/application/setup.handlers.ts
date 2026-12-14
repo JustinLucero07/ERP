@@ -17,13 +17,27 @@ const INVOICE_TEMPLATE = `<header class="head">
 <table class="totals"><tr><th>Subtotal</th><td>{{money record.subtotal}}</td></tr>
 {{#each record.taxes}}<tr><th>{{code}}</th><td>{{money amount}}</td></tr>{{/each}}
 <tr class="grand"><th>Total</th><td>{{money record.total}}</td></tr></table>`;
-const INVOICE_CSS = `body { font-family: Helvetica, Arial, sans-serif; font-size: 10pt; color: #1d2733; }
+export const QUOTATION_TEMPLATE = `<header class="head">
+  <div><h1>{{company.legalName}}</h1><p>RUC {{company.taxId}}</p></div>
+  <div class="doc"><h2>COTIZACIÓN</h2><p class="num">{{record.number}}</p><p>{{date record.docDate}}</p></div>
+</header>
+<p><strong>Cliente:</strong> {{record.customerName}} · {{record.customerIdNumber}}</p>
+{{#if record.validUntil}}<p><strong>Válida hasta:</strong> {{date record.validUntil}}</p>{{/if}}
+<table class="lines"><thead><tr><th>Código</th><th>Descripción</th><th class="r">Cant.</th><th class="r">Precio</th><th class="r">Subtotal</th></tr></thead><tbody>
+{{#each record.lines}}<tr><td>{{productCode}}</td><td>{{description}}</td><td class="r">{{number qty}}</td><td class="r">{{money unitPrice 4}}</td><td class="r">{{money subtotal}}</td></tr>{{/each}}
+</tbody></table>
+<table class="totals"><tr><th>Subtotal</th><td>{{money record.subtotal}}</td></tr><tr><th>Impuestos</th><td>{{money record.taxTotal}}</td></tr>
+<tr class="grand"><th>Total</th><td>{{money record.total}}</td></tr></table>
+{{#if record.notes}}<p class="notes">{{record.notes}}</p>{{/if}}
+<p class="foot">Precios en dólares de los Estados Unidos. Esta cotización no es un comprobante de venta.</p>`;
+export const INVOICE_CSS = `body { font-family: Helvetica, Arial, sans-serif; font-size: 10pt; color: #1d2733; }
 .head { display: flex; justify-content: space-between; border-bottom: 2px solid #0e5a6b; padding-bottom: 8px; margin-bottom: 10px; }
 h1 { font-size: 13pt; margin: 0; } h2 { font-size: 12pt; margin: 0; color: #0e5a6b; } .doc { text-align: right; } .num { font-weight: bold; margin: 2px 0; }
 table.lines { width: 100%; border-collapse: collapse; margin-top: 8px; } .lines th { background: #e6f0f2; text-align: left; padding: 5px; }
 .lines td { padding: 5px; border-bottom: 1px solid #dce2e8; } .r { text-align: right; }
 table.totals { margin-left: auto; margin-top: 10px; } .totals th { text-align: left; padding: 3px 12px; font-weight: 500; } .totals td { text-align: right; min-width: 90px; }
-.grand th, .grand td { font-weight: bold; border-top: 1px solid #1d2733; }`;
+.grand th, .grand td { font-weight: bold; border-top: 1px solid #1d2733; }
+.notes { margin-top: 14px; white-space: pre-wrap; } .foot { margin-top: 18px; font-size: 8.5pt; color: #4a5868; }`;
 
 /** Numbering (fiscal series per branch and emission point), default price list, roles and invoice template. Idempotent. */
 @Injectable()
@@ -61,6 +75,9 @@ export class SalesSetup {
       ['sales_manager', 'Jefe de ventas', 'Gestión comercial completa', ['core.party.read', 'core.party.write', 'inventory.product.read', 'inventory.stock.read', 'sales.*']],
     ] as const) {
       if (!existing.includes(code)) await this.roles.create({ code, name, description, permissions: [...permissions] }).catch(() => undefined);
+    }
+    if (!(await this.templates.defaultFor(SALES_ENTITIES.quotation))) {
+      await this.templates.create({ entity: SALES_ENTITIES.quotation, code: 'COTIZACION', name: 'Cotización', content: QUOTATION_TEMPLATE, css: INVOICE_CSS, isDefault: true });
     }
     if (!(await this.templates.defaultFor(SALES_ENTITIES.invoice))) {
       await this.templates.create({ entity: SALES_ENTITIES.invoice, code: 'FACTURA', name: 'Factura (impresión interna)', content: INVOICE_TEMPLATE, css: INVOICE_CSS, isDefault: true });

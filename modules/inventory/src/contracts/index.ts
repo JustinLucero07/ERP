@@ -47,7 +47,9 @@ export interface SourceMove extends PostedMove {
   isSerial: boolean;
 }
 
-export interface StockLevel { productId: string; warehouseId: string; qty: string }
+/** qty on hand; reserved by confirmed orders; available = qty − reserved */
+export interface StockLevel { productId: string; warehouseId: string; qty: string; reserved: string; available: string }
+export interface ReservationLine { productId: string; warehouseId: string; qty: string; sourceLineId?: string | null }
 export interface LotMove {
   moveId: string; date: string; productId: string; warehouseId: string; lotCode: string; qty: string; unitCost: string; reason: string;
   sourceEntity: string; sourceId: string; sourceNumber: string | null; reversed: boolean;
@@ -82,6 +84,11 @@ export interface InventoryPort {
   getProducts(ids: string[]): Promise<ProductInfo[]>;
   /** On-hand quantity (base unit) per product and warehouse. */
   stockOf(productIds: string[], warehouseId?: string | null): Promise<StockLevel[]>;
+  /**
+   * Replaces the whole reservation of a source document (base-unit quantities; an empty list releases it). Idempotent:
+   * the source recalculates what it still needs after every delivery, invoice or cancellation.
+   */
+  setReservations(sourceEntity: string, sourceId: string, lines: ReservationLine[]): Promise<void>;
   /** Every move of a lot (traceability: where it came from, where it went). */
   lotMoves(productId: string, lotCode: string): Promise<LotMove[]>;
   /** Converts a quantity of `uomId` to the product's base unit. */

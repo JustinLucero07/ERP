@@ -36,6 +36,7 @@ function StockPage() {
           { key: 'l', header: 'Lote / serie', cell: (r) => r.lotCode ?? <span className="text-ink-faint">—</span> },
           { key: 'e', header: 'Caduca', cell: (r) => (r.expiryDate ? <span className="num">{formatDate(r.expiryDate)}{r.expiryDate <= today() ? <Badge tone="danger" className="ml-2">Vencido</Badge> : r.expiryDate <= soon ? <Badge tone="warn" className="ml-2">Pronto</Badge> : null}</span> : '—') },
           { key: 'q', header: 'Cantidad', cell: (r) => `${fmtQty(r.qty)} ${r.uom}`, align: 'right' },
+          { key: 'r', header: 'Reservado', cell: (r) => (Number(r.reservedQty) ? <span className="text-warn">{fmtQty(r.reservedQty)}</span> : '—'), align: 'right' },
           { key: 'c', header: 'Costo prom.', cell: (r) => fmtCost(r.avgCost), align: 'right' },
           { key: 'v', header: 'Valor', cell: (r) => (r.avgCost ? fmtMoney(Number(r.qty) * Number(r.avgCost)) : '—'), align: 'right' },
         ]} />

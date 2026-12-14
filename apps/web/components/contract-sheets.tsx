@@ -78,7 +78,8 @@ export function LeaseSheet({ id, onClose, onSaved }: { id: string | null; onClos
   const q = useQuery({ queryKey: ['re-lease', id], enabled: !!id, queryFn: () => get<LeaseDetail>(`/real-estate/leases/${id}`) });
   const l = q.data;
   const [f, setF] = useState<Form | null>(null);
-  const [mode, setMode] = useState<'deposit' | 'terminate' | 'collect' | null>(null);
+  const [mode, setMode] = useState<'deposit' | 'terminate' | 'collect' | 'renew' | null>(null);
+  const [renew, setRenew] = useState({ months: '', increasePct: '0' });
   const [dep, setDep] = useState({ date: today(), method: 'transfer', bankAccountId: '' });
   const [term, setTerm] = useState({ date: today(), reason: '' });
   const { error, run } = useRun([['re-leases'], ['re-lease', id], ['re-properties']]);
@@ -98,6 +99,7 @@ export function LeaseSheet({ id, onClose, onSaved }: { id: string | null; onClos
       footer={<>
         {l?.status === 'draft' && can('real_estate.contract.write') && <Button variant="secondary" className="mr-auto" onClick={() => { if (confirm('Al activar se fija el cronograma de cánones y la propiedad queda arrendada. ¿Activar?')) void run(() => post(`/real-estate/leases/${l.id}/activate`), 'Contrato activado'); }}>Activar</Button>}
         {l?.status === 'active' && can('real_estate.contract.write') && <Button variant="danger" className="mr-auto" onClick={() => setMode('terminate')}>Terminar contrato</Button>}
+        {(l?.status === 'active' || l?.status === 'ended') && can('real_estate.contract.write') && <Button variant="secondary" onClick={() => setMode('renew')}>Renovar</Button>}
         {editable && <Button onClick={save}>Guardar</Button>}
       </>}>
       {error && <div className="mb-3"><Alert>{error}</Alert></div>}
@@ -147,6 +149,19 @@ export function LeaseSheet({ id, onClose, onSaved }: { id: string | null; onClos
               </div>
               <p className="mt-1 text-sm text-ink-soft">Las cuotas que vencen después de esa fecha y no se facturaron se cancelan; la propiedad vuelve a estar disponible.</p>
               <Button variant="danger" className="mt-2" disabled={term.reason.length < 3} onClick={async () => { if (await run(() => post(`/real-estate/leases/${l.id}/terminate`, term), 'Contrato terminado')) setMode(null); }}>Terminar</Button>
+            </Section>
+          )}
+          {mode === 'renew' && l && (
+            <Section title="Renovar el contrato">
+              <p className="mb-2 text-sm text-ink-soft">Se crea y activa un contrato nuevo con el mismo inquilino y condiciones, desde el {fmtDate(l.endDate)} + 1 día. La garantía cobrada pasa al nuevo contrato.</p>
+              <div className="grid grid-cols-2 gap-2">
+                <Field label="Duración (meses)" hint="Vacío = la misma del contrato actual">{(p) => <Input {...p} className="num" value={renew.months} onChange={(e) => setRenew({ ...renew, months: e.target.value.replace(/\D/g, '') })} />}</Field>
+                <Field label="Incremento del canon (%)" hint="Sobre el último canon">{(p) => <Input {...p} className="num" value={renew.increasePct} onChange={(e) => setRenew({ ...renew, increasePct: e.target.value.replace(',', '.') })} />}</Field>
+              </div>
+              <Button className="mt-2" onClick={async () => {
+                const r = await run(() => post<LeaseDetail>(`/real-estate/leases/${l.id}/renew`, { months: renew.months ? Number(renew.months) : null, increasePct: renew.increasePct || '0' }), 'Contrato renovado') as LeaseDetail | null;
+                if (r) { setMode(null); onSaved(r.id); }
+              }}>Renovar y activar</Button>
             </Section>
           )}
           {mode === 'collect' && l && <CollectBox kind="lease" contractId={l.id} onDone={() => setMode(null)} />}

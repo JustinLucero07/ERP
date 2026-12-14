@@ -1,7 +1,7 @@
 'use client';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ChevronDown, ChevronRight, Download, FileText, Plus } from 'lucide-react';
-import { useSearchParams } from 'next/navigation';
+import { ChevronDown, ChevronRight, Download, FileSpreadsheet, FileText, Mail, Plus } from 'lucide-react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { Fragment, Suspense, useState } from 'react';
 import { VoidButton } from '@/components/doc-sheet';
 import { EntriesPanel } from '@/components/entries-panel';
@@ -100,6 +100,7 @@ function RunSheet({ id, onClose }: { id: string; onClose(): void }) {
   const errorText = useErrorText();
   const q = useQuery({ queryKey: ['payroll-run', id], queryFn: () => get<Run>(`/payroll/runs/${id}`) });
   const [tab, setTab] = useState<'results' | 'novelties'>('results');
+  const router = useRouter();
   const [pay, setPay] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const r = q.data;
@@ -110,9 +111,14 @@ function RunSheet({ id, onClose }: { id: string; onClose(): void }) {
   const editable = r && (r.status === 'draft' || r.status === 'calculated');
   const footer = !r ? undefined : <>
     {r.status === 'posted' && !r.paidAt && r.kind !== 'settlement' && can('payroll.run.approve') && <VoidButton onVoid={(reason) => run(() => post(`/payroll/runs/${id}/void`, { reason }), 'Rol anulado; su asiento fue revertido')} />}
+    {editable && r.kind === 'regular' && can('payroll.run.write') && <Button variant="ghost" onClick={() => router.push(`/settings/import?importer=payroll.novelties&run=${id}&ref=${encodeURIComponent(r.description)}`)}><FileSpreadsheet className="size-4" />Novedades desde Excel</Button>}
     {editable && can('payroll.run.write') && <Button variant={r.status === 'calculated' ? 'secondary' : 'primary'} onClick={() => run(() => post(`/payroll/runs/${id}/calculate`), 'Rol calculado')}>{r.status === 'calculated' ? 'Recalcular' : 'Calcular'}</Button>}
     {r.status === 'calculated' && can('payroll.run.approve') && <Button onClick={() => run(() => post(`/payroll/runs/${id}/approve`), 'Rol aprobado y contabilizado')}>Aprobar</Button>}
     {r.status === 'posted' && <Button variant="secondary" onClick={() => void openFile(`/payroll/runs/${id}/bank-file`, { download: `pagos-${r.number}.csv` })}><Download className="size-4" />Archivo bancario</Button>}
+    {r.status === 'posted' && can('payroll.run.approve') && <Button variant="secondary" onClick={() => run(async () => {
+      const x = await post<{ sent: number; withoutEmail: string[]; failed: Array<{ name: string }> }>(`/payroll/runs/${id}/email-payslips`);
+      if (x.withoutEmail.length || x.failed.length) setError(`Enviados ${x.sent}. Sin correo: ${x.withoutEmail.join(', ') || '—'}${x.failed.length ? ` · con error: ${x.failed.map((f) => f.name).join(', ')}` : ''}`);
+    }, 'Roles enviados por correo')}><Mail className="size-4" />Enviar roles por correo</Button>}
     {r.status === 'posted' && !r.paidAt && can('payroll.run.approve') && <Button onClick={() => setPay(true)}>Registrar pago</Button>}
   </>;
   return (

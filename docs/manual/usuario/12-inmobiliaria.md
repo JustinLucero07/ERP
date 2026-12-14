@@ -11,8 +11,10 @@ y estado (*disponible, arrendada, reservada, vendida*). El estado cambia solo co
 
 1. **Arriendos → Nuevo:** propiedad, arrendatario, canon mensual, día de pago, inicio y plazo, garantía, recargo por mora.
 2. **Activar:** genera el **calendario de cuotas** y marca la propiedad como arrendada. La garantía se cobra desde el contrato.
-3. **Terminar** (al vencer o anticipadamente): cancela las cuotas futuras no facturadas y libera la propiedad. Para renovar, cree
-   un contrato nuevo.
+3. **Renovar:** crea y activa en un paso el contrato siguiente (mismo inquilino y condiciones, desde el día después del fin),
+   con la duración que indique y el incremento sobre el último canon. La garantía cobrada pasa al nuevo contrato.
+4. **Terminar** (al vencer o anticipadamente): cancela las cuotas futuras no facturadas y libera la propiedad (salvo que otro
+   contrato activo, como su renovación, la mantenga arrendada).
 
 ## Ventas de inmuebles
 

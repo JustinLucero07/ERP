@@ -12,11 +12,13 @@ Para empresas que atienden en el sitio del cliente: fumigación, mantenimiento, 
 ## Órdenes de trabajo
 
 1. **Órdenes de trabajo → Nueva** (o generadas por contrato): cliente, sede, servicio, fecha, técnico o cuadrilla.
-2. **Calendario:** vista por día/semana y técnico. Al asignar o reprogramar, el sistema impide cruces de horario del mismo técnico.
+2. **Calendario:** vista por semana y técnico. **Arrastre una visita a otro día** para reprogramarla; el sistema impide cruces
+   de horario del mismo técnico.
 3. **En el sitio** (desde el celular): el técnico ve *sus órdenes del día*, inicia la orden, marca el **checklist**, registra los
    **materiales usados** (descargan inventario), observaciones y la **firma del cliente**.
 4. **Completar:** cierra la orden con lo registrado. Las órdenes fuera de contrato se facturan al cliente; las de contrato se
-   incluyen en la facturación del período.
+   incluyen en la facturación del período. **Certificado (PDF)** emite el certificado del servicio con la firma del cliente
+   (plantilla editable en Personalización → Plantillas).
 
 ## Rentabilidad
 

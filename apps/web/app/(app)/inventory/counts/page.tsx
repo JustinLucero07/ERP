@@ -1,6 +1,7 @@
 'use client';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Plus } from 'lucide-react';
+import { FileSpreadsheet, Plus } from 'lucide-react';
+import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { DocStatus } from '@/components/doc-status';
 import { Button } from '@/components/ui/button';
@@ -28,6 +29,7 @@ export default function CountsPage() {
   const q = useQuery({ queryKey: ['counts'], queryFn: () => get<Count[]>('/inventory/counts') });
   const [sel, setSel] = useState<string | null>(null);
   const [newWh, setNewWh] = useState('');
+  const router = useRouter();
   const doc = useQuery({ queryKey: ['count', sel], queryFn: () => get<Count>(`/inventory/counts/${sel}`), enabled: !!sel });
   const [counted, setCounted] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
@@ -55,7 +57,7 @@ export default function CountsPage() {
       )}
       {sel && (
         <Sheet open onClose={() => setSel(null)} wide title={doc.data?.number ? `Toma física ${doc.data.number}` : 'Toma física en curso'}
-          footer={doc.data?.status === 'draft' ? <><Button variant="secondary" onClick={saveCounts}>Guardar conteo</Button>{can('inventory.count.post') && <Button onClick={() => run(async () => { await saveCounts(); await post(`/inventory/counts/${sel}/post`); toast('Toma física contabilizada'); })}>Contabilizar diferencias</Button>}</> : undefined}>
+          footer={doc.data?.status === 'draft' ? <><Button variant="ghost" onClick={() => router.push(`/settings/import?importer=inventory.count_lines&count=${sel}&ref=${encodeURIComponent(`Toma del ${formatDate(doc.data!.docDate)}`)}`)}><FileSpreadsheet className="size-4" />Conteo desde Excel</Button><Button variant="secondary" onClick={saveCounts}>Guardar conteo</Button>{can('inventory.count.post') && <Button onClick={() => run(async () => { await saveCounts(); await post(`/inventory/counts/${sel}/post`); toast('Toma física contabilizada'); })}>Contabilizar diferencias</Button>}</> : undefined}>
           {error && <div className="mb-3"><Alert>{error}</Alert></div>}
           {!doc.data ? <Spinner /> : (
             <DataTable rows={lines} columns={[

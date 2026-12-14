@@ -82,6 +82,22 @@ export interface WidgetDef {
   provider: ClassRef<WidgetProvider>;
 }
 
+/**
+ * Read-only tool the AI assistant may call (function calling). It runs with the permissions and the company of the
+ * user who is chatting; the result is plain data the model summarizes. Tools never write.
+ */
+export interface AssistantToolParameter { type: 'string' | 'number' | 'boolean'; description: string; enum?: string[]; required?: boolean }
+export interface AssistantToolHandler { run(args: Record<string, unknown>): Promise<unknown> }
+export interface AssistantToolDef {
+  /** module-prefixed, snake case after the dot, e.g. "sales.customer_balance" */
+  code: string;
+  /** when the model should use it (Spanish, one or two sentences) */
+  description: string;
+  permission: string;
+  parameters: Record<string, AssistantToolParameter>;
+  handler: ClassRef<AssistantToolHandler>;
+}
+
 export interface ImportColumn {
   key: string;
   header: string;
@@ -106,6 +122,8 @@ export interface ImporterDef {
   /** 'row' (default), a column key whose equal values form one unit, or 'all' (the whole file is one unit) */
   unit?: 'row' | 'all' | { by: string };
   order?: number;
+  /** opened from a document screen that passes the parameters (e.g. the count being entered); hidden from the general list */
+  contextual?: boolean;
   handler: ClassRef<ImportHandler>;
 }
 
@@ -161,6 +179,8 @@ export interface ModuleManifest {
   businessProfiles?: BusinessProfile[];
   /** Periodic tasks run by the worker. */
   scheduled?: ScheduledTaskDef[];
+  /** Read-only tools for the AI assistant. */
+  assistantTools?: AssistantToolDef[];
 }
 
 const CODE_RE = /^[a-z][a-z0-9_-]*$/;
@@ -190,6 +210,11 @@ export function defineModule(manifest: ModuleManifest): ModuleManifest {
     if (by && !i.columns.some((c) => c.key === by)) throw new Error(`Importer ${i.code} groups by an unknown column`);
   }
   for (const t of manifest.scheduled ?? []) own('Scheduled task', t.code);
+  for (const t of manifest.assistantTools ?? []) {
+    own('Assistant tool', t.code, t.permission);
+    if (!/^[a-z][a-z0-9_-]*\.[a-z][a-z0-9_]*$/.test(t.code)) throw new Error(`Invalid assistant tool code "${t.code}"`);
+    for (const k of Object.keys(t.parameters)) if (!/^[a-z][a-zA-Z0-9_]*$/.test(k)) throw new Error(`Invalid parameter "${k}" in assistant tool ${t.code}`);
+  }
   if (manifest.kind === 'localization' && !manifest.localizationCode) {
     throw new Error(`Localization module ${manifest.code} must declare localizationCode`);
   }

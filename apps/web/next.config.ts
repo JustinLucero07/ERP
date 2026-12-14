@@ -10,6 +10,8 @@ const config: NextConfig = {
     return [{ source: '/api/v1/:path*', destination: `${API_URL}/api/v1/:path*` }];
   },
   poweredByHeader: false,
+  // the AI assistant streams answers that may take minutes on a small server (default proxy limit: 30 s)
+  experimental: { proxyTimeout: 10 * 60_000 },
   // Docker images: a self-contained server with only the files it needs (traced from the monorepo root)
   ...(process.env.NEXT_OUTPUT === 'standalone' ? { output: 'standalone' as const, outputFileTracingRoot: path.resolve(process.cwd(), '../..') } : {}),
 };

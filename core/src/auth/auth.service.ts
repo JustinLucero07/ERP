@@ -5,7 +5,8 @@ import { DomainError, newId } from '@erp/kernel';
 import { APP_CONFIG, type AppConfig } from '../platform/config.js';
 import { systemContext } from '../platform/context.js';
 import { DbService } from '../platform/db/db.service.js';
-import { company, refreshToken, userAccount, userCompany } from '../platform/db/schema.js';
+import { company, passwordReset, refreshToken, userAccount, userCompany } from '../platform/db/schema.js';
+import { MailService } from '../metadata/mail.service.js';
 import { ModuleActivationService } from '../platform/modules/module-activation.service.js';
 import { PermissionService } from '../platform/security/permission.service.js';
 import { TokenService } from '../platform/security/tokens.js';
@@ -36,6 +37,7 @@ export type LoginResult = { kind: 'session'; session: Session } | { kind: 'mfa';
 
 const invalidCredentials = () => new DomainError('INVALID_CREDENTIALS', 'Correo o contraseña incorrectos', 'unauthorized');
 const sha256 = (v: string) => createHash('sha256').update(v).digest('hex');
+const escapeHtml = (v: string) => v.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 
 @Injectable()
 export class AuthService {
@@ -45,6 +47,7 @@ export class AuthService {
     private readonly permissions: PermissionService,
     private readonly activation: ModuleActivationService,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
+    private readonly mail: MailService,
   ) {}
 
   async login(email: string, password: string, requestedCompanyId: string | undefined, meta: ClientMeta): Promise<LoginResult> {
@@ -147,6 +150,45 @@ export class AuthService {
     if (!(await verifyPassword(user.passwordHash, current))) throw invalidCredentials();
     await this.db.q.update(userAccount).set({ passwordHash: await hashPassword(next), updatedAt: new Date().toISOString(), updatedBy: user.id })
       .where(eq(userAccount.id, user.id));
+  }
+
+  /**
+   * Sends a single-use link (30 minutes) to reset the password. Always answers the same way, whether the e-mail
+   * exists or not, so the form cannot be used to discover accounts.
+   */
+  async requestPasswordReset(email: string, ip: string | null): Promise<void> {
+    const user = await this.db.system(async () => (await this.db.q.select().from(userAccount).where(eq(userAccount.email, email.trim().toLowerCase())))[0]);
+    if (!user || user.status !== 'active') return;
+    const raw = randomBytes(32).toString('base64url');
+    await this.db.system(async () => {
+      // at most 3 links per hour and user
+      const [recent] = await this.db.q.select({ n: sql<number>`count(*)::int` }).from(passwordReset)
+        .where(and(eq(passwordReset.userId, user.id), sql`${passwordReset.createdAt} > now() - interval '1 hour'`));
+      if ((recent?.n ?? 0) >= 3) return;
+      await this.db.q.insert(passwordReset).values({ id: newId(), userId: user.id, tokenHash: sha256(raw), expiresAt: new Date(Date.now() + 30 * 60_000).toISOString(), requestedIp: ip });
+      const base = this.config.CORS_ORIGIN.split(',')[0]!.trim().replace(/\/+$/, '');
+      const link = `${base}/reset-password?token=${raw}`;
+      await this.mail.send({
+        to: user.email, subject: 'Restablecer su contraseña',
+        text: `Hola ${user.fullName}:\n\nRecibimos una solicitud para restablecer su contraseña. Ingrese a este enlace (válido 30 minutos, un solo uso):\n\n${link}\n\nSi usted no lo pidió, ignore este correo: su contraseña no cambia.`,
+        html: `<p>Hola ${escapeHtml(user.fullName)}:</p><p>Recibimos una solicitud para restablecer su contraseña.</p><p><a href="${link}" style="display:inline-block;padding:10px 16px;background:#0e5a6b;color:#fff;border-radius:6px;text-decoration:none">Restablecer contraseña</a></p><p style="color:#555">El enlace vale 30 minutos y se usa una sola vez. Si usted no lo pidió, ignore este correo.</p>`,
+      });
+    });
+  }
+
+  /** Sets a new password from a reset link; closes every open session of the user. */
+  async resetPassword(rawToken: string, password: string): Promise<void> {
+    await this.db.system(async () => {
+      const [row] = await this.db.q.select().from(passwordReset).where(eq(passwordReset.tokenHash, sha256(rawToken))).for('update');
+      if (!row || row.usedAt || new Date(row.expiresAt).getTime() < Date.now()) {
+        throw new DomainError('RESET_LINK_INVALID', 'El enlace no es válido o ya venció; solicite uno nuevo', 'validation');
+      }
+      const now = new Date().toISOString();
+      await this.db.q.update(passwordReset).set({ usedAt: now }).where(eq(passwordReset.id, row.id));
+      await this.db.q.update(userAccount).set({ passwordHash: await hashPassword(password), failedLogins: 0, lockedUntil: null, updatedAt: now, updatedBy: row.userId })
+        .where(eq(userAccount.id, row.userId));
+      await this.db.q.update(refreshToken).set({ revokedAt: now }).where(and(eq(refreshToken.userId, row.userId), isNull(refreshToken.revokedAt)));
+    });
   }
 
   async enrollMfa(): Promise<{ secret: string; otpauthUrl: string }> {

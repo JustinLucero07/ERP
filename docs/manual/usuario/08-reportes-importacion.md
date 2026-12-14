@@ -22,6 +22,20 @@ lleva a la lista correspondiente.
 **Reportes → Envíos programados → Nuevo:** reporte guardado, frecuencia (diaria, semanal, mensual), hora, formato y
 destinatarios. El reporte llega por correo con el período actualizado. *Enviar ahora* prueba el envío.
 
+## Asistente IA
+
+Botón **Asistente** (arriba a la derecha) o `Ctrl+J`. Pregunte en lenguaje normal:
+
+- **Cómo hacer algo:** «¿cómo emito una nota de crédito?». Responde con los pasos del manual y cita la sección.
+- **Cifras de su empresa:** «¿cuánto vendí este mes por cliente?», «¿cuánto me debe Ferretería López?». Consulta las mismas
+  fuentes de datos que el constructor de reportes, **con los permisos de su usuario**: si usted no puede ver nómina, el
+  asistente tampoco.
+- **Políticas de la empresa:** lo que el administrador escribió en *Asistente IA → Conocimiento y modelo → Notas*.
+
+Bajo cada respuesta aparecen las **fuentes** (secciones del manual o datos consultados). El asistente nunca crea, modifica ni
+emite documentos. Las conversaciones quedan en *Conversaciones anteriores* (icono de reloj) y solo las ve usted. Verifique las
+cifras importantes en sus reportes.
+
 ## Anexos y declaraciones del SRI
 
 **Facturación electrónica → Anexos y declaraciones**:
@@ -38,7 +52,7 @@ Los valores salen de los documentos contabilizados: si algo no cuadra, corrija e
 
 **Reportes → Importar datos:**
 
-1. Elija qué importar: terceros (clientes, proveedores), productos, existencias iniciales, saldos contables iniciales, fórmulas
+1. Elija qué importar (las tomas físicas y las novedades de nómina se importan desde su propia pantalla, botón *… desde Excel*): terceros (clientes, proveedores), productos, existencias iniciales, saldos contables iniciales, fórmulas
    de producción…
 2. **Descargar plantilla:** Excel con las columnas correctas y ejemplos. Llénelo (no cambie los encabezados).
 3. **Subir** el archivo: se muestra una **vista previa** con las filas válidas y los errores por fila (p. ej. "RUC inválido",

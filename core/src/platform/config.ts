@@ -39,6 +39,16 @@ export const ConfigSchema = z.object({
   SECRETS_KEY: z.string().refine((v) => Buffer.from(v, 'base64').length === 32, 'SECRETS_KEY must be 32 bytes in base64').optional(),
   /** Override of the SRI web service base URL (tests use a local simulator). */
   SRI_BASE_URL: z.string().optional(),
+  /**
+   * AI assistant. AI_PROVIDER: none (disabled), ollama (local server, e.g. a Hostinger KVM 2) or openai (any
+   * OpenAI-compatible API). The assistant still searches the manuals without a model, but cannot chat.
+   */
+  AI_PROVIDER: z.enum(['none', 'ollama', 'openai']).default('none'),
+  AI_BASE_URL: z.preprocess((v) => (v === '' ? undefined : v), z.string().url().optional()),
+  AI_API_KEY: z.preprocess((v) => (v === '' ? undefined : v), z.string().optional()),
+  AI_MODEL: z.string().default('qwen3.5:4b'),
+  AI_EMBED_MODEL: z.preprocess((v) => (v === '' ? undefined : v), z.string().default('qwen3-embedding:0.6b')),
+  AI_TIMEOUT_MS: z.coerce.number().int().min(5_000).max(600_000).default(120_000),
   /** RUC of whoever provides this installation as an invoicing service (SRI ficha 2.34, anexo 26); companies may override it. */
   SRI_SOFTWARE_PROVIDER_RUC: z.preprocess((v) => (v === '' ? undefined : v), z.string().regex(/^\d{10}001$/, 'RUC de 13 dígitos').optional()),
 });

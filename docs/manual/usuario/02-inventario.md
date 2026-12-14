@@ -18,7 +18,7 @@ entrada contabilizado con su asiento.
 
 | Opción | Muestra |
 |---|---|
-| **Existencias** | Cantidad disponible por producto, bodega y lote. |
+| **Existencias** | Cantidad por producto, bodega y lote, y lo **reservado** por pedidos confirmados (disponible = cantidad − reservado). |
 | **Kardex** | Todos los movimientos de un producto con saldo y costo promedio. Se puede exportar. |
 | **Valorización** | Valor del inventario a una fecha, por bodega y categoría. Cuadra con la cuenta contable de inventario. |
 
@@ -32,7 +32,7 @@ Las entradas y salidas por compras, ventas y producción se registran solas desd
   destino; el costo viaja con la mercadería.
 - **Toma física** (**Tomas físicas → Nueva**):
   1. Elija la bodega (y los productos si es parcial). El sistema toma las cantidades teóricas a esa fecha.
-  2. Registre lo contado.
+  2. Registre lo contado en pantalla o con **Conteo desde Excel** (código de producto, lote y cantidad; sirve para lectoras de códigos).
   3. Revise las diferencias y **cierre**: se genera automáticamente el ajuste por las diferencias.
 
 ## Costeo

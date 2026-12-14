@@ -1,3 +1,4 @@
+import { CustomerBalanceTool } from './application/assistant-tools.js';
 import { fileURLToPath } from 'node:url';
 import { Module } from '@nestjs/common';
 import { CoreModule } from '@erp/core';
@@ -12,7 +13,7 @@ import { SalesPortService } from './application/sales-port.service.js';
 import { SalesPortToken } from './contracts/index.js';
 import { ReceivablesWidget, SALES_DATASETS, SalesMonthWidget, SalesTrendWidget, TopCustomersWidget } from './insights.js';
 
-const providers = [SalesMonthWidget, SalesTrendWidget, TopCustomersWidget, ReceivablesWidget, SalesPortService, SalesCommon, SalesOrdersService, SalesInvoicesService, ReceivablesService, SalesSetup, SalesCompanyCreated, SalesModuleEnabled];
+const providers = [CustomerBalanceTool, SalesMonthWidget, SalesTrendWidget, TopCustomersWidget, ReceivablesWidget, SalesPortService, SalesCommon, SalesOrdersService, SalesInvoicesService, ReceivablesService, SalesSetup, SalesCompanyCreated, SalesModuleEnabled];
 
 @Module({ imports: [CoreModule], controllers: [SalesController], providers, exports: providers })
 export class SalesModule {}
@@ -33,6 +34,11 @@ export const salesManifest = defineModule({
     { code: 'sales.receivables', label: 'Cartera por antigüedad', permission: 'sales.receivable.read', size: 'md', order: 13, provider: ReceivablesWidget },
   ],
   provides: [{ port: SalesPortToken, implementation: SalesPortService }],
+  assistantTools: [{
+    code: 'sales.customer_balance', permission: 'sales.receivable.read', handler: CustomerBalanceTool,
+    description: 'Saldo pendiente de un cliente: total por cobrar, vencido y sus facturas abiertas. Úsala cuando pregunten cuánto debe un cliente.',
+    parameters: { cliente: { type: 'string', description: 'Nombre, nombre comercial o identificación del cliente', required: true } },
+  }],
   entities: [
     { code: 'sales.quotation', label: 'entity.quotation', numbering: true, customFields: true, audit: true },
     { code: 'sales.order', label: 'entity.salesOrder', numbering: true, workflow: true, customFields: true, audit: true },

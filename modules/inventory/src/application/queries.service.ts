@@ -1,8 +1,8 @@
 import { Injectable } from '@nestjs/common';
-import { and, asc, eq, isNull, ne, sql, type SQL } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, ne, sql, type SQL } from 'drizzle-orm';
 import { coreTables, DbService, PermissionService } from '@erp/core';
 import { DomainError } from '@erp/kernel';
-import { lot, product, stockBalance, stockMove, uom, valuation } from '../infrastructure/schema.js';
+import { lot, product, reservation, stockBalance, stockMove, uom, valuation } from '../infrastructure/schema.js';
 
 @Injectable()
 export class InventoryQueriesService {
@@ -28,7 +28,18 @@ export class InventoryQueriesService {
       .innerJoin(coreTables.warehouse, eq(coreTables.warehouse.id, stockBalance.warehouseId))
       .leftJoin(lot, eq(lot.id, stockBalance.lotId)).leftJoin(valuation, eq(valuation.productId, stockBalance.productId))
       .where(and(...conds)).orderBy(asc(product.code), asc(coreTables.warehouse.code), sql`${lot.expiryDate} asc nulls last`).limit(2000);
-    return rows.map((r) => (canSeeCost ? r : { ...r, avgCost: null }));
+    // reserved by confirmed orders: per product and warehouse, shown on the first row of each pair (lots share it)
+    const res = rows.length ? await this.db.q.select({ productId: reservation.productId, warehouseId: reservation.warehouseId, qty: sql<string>`sum(${reservation.qty})` })
+      .from(reservation).where(and(eq(reservation.companyId, this.db.companyId), inArray(reservation.productId, [...new Set(rows.map((r) => r.productId))])))
+      .groupBy(reservation.productId, reservation.warehouseId) : [];
+    const seen = new Set<string>();
+    return rows.map((r) => {
+      const key = `${r.productId}|${r.warehouseId}`;
+      const reserved = seen.has(key) ? '0' : res.find((x) => x.productId === r.productId && x.warehouseId === r.warehouseId)?.qty ?? '0';
+      seen.add(key);
+      const out = { ...r, reservedQty: reserved };
+      return canSeeCost ? out : { ...out, avgCost: null };
+    });
   }
 
   /**

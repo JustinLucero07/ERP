@@ -4,7 +4,7 @@ import { coreTables, DbService, EntityRegistry, EventBus, NumberingService, Part
 import { dec, DomainError, newId, notFound, todayIn } from '@erp/kernel';
 import { SalesPortToken, type SalesInvoiceSummary } from '@erp/sales/contracts';
 import { InstallmentInvoiced, LeaseActivated, LeaseEnded, PropertySold, REAL_ESTATE_ENTITIES } from '../contracts/index.js';
-import { agingBucket, daysBetween, lateFee, leaseSchedule, saleSchedule } from '../domain/schedule.js';
+import { addDays, addMonths, agingBucket, daysBetween, lateFee, leaseSchedule, saleSchedule } from '../domain/schedule.js';
 import { installment, lease, maintenance, type MaintenanceStatus, property, type PropertyKind, type PropertyStatus, saleContract } from '../infrastructure/schema.js';
 
 export interface PropertyInput {
@@ -194,6 +194,36 @@ export class RealEstateService implements OnModuleInit {
     return this.getLease(id);
   }
 
+  /**
+   * Renewal in one step: a new contract for the same tenant and property starts the day after the current one ends,
+   * with the same terms, the given duration (default: same as before) and rent (default: last rent plus the increase).
+   * It is activated right away (the property stays rented) and the deposit already collected carries over.
+   */
+  async renewLease(id: string, input: { months?: number | null; rent?: string | null; increasePct?: string | null; notes?: string | null }) {
+    const l = await this.getLease(id);
+    if (!['active', 'ended'].includes(l.status)) throw new DomainError('NOT_ACTIVE', 'Solo se renuevan contratos activos o terminados al vencer', 'business_rule');
+    const [taken] = await this.db.q.select({ number: lease.number }).from(lease).where(and(eq(lease.renewedFromId, id), ne(lease.status, 'terminated')));
+    if (taken) throw new DomainError('ALREADY_RENEWED', `El contrato ya fue renovado con el ${taken.number}`, 'business_rule');
+    const prevMonths = Math.max(1, Math.round(daysBetween(l.startDate, addDays(l.endDate, 1)) / 30.4375));
+    const months = input.months ?? prevMonths;
+    const start = addDays(l.endDate, 1);
+    const end = addDays(addMonths(start, months), -1);
+    // current monthly rent: the highest of the schedule (yearly increases only go up; the last installment may be prorated)
+    const lastRent = l.installments.filter((x) => x.status !== 'cancelled').reduce((m, x) => (dec(x.amount).gt(m) ? dec(x.amount) : m), dec(l.rent)).toString();
+    const rent = input.rent ?? dec(lastRent).times(dec(100).plus(input.increasePct ?? 0)).dividedBy(100).toDecimalPlaces(2).toString();
+    const n = await this.saveLease(null, {
+      propertyId: l.propertyId, tenantId: l.tenantId, startDate: start, endDate: end, rent, billingProductId: l.billingProductId, paymentTermsDays: l.paymentTermsDays,
+      depositAmount: l.depositAmount, increasePct: l.increasePct, increaseEveryMonths: l.increaseEveryMonths, lateFeePct: l.lateFeePct, lateGraceDays: l.lateGraceDays,
+      lateFeeProductId: l.lateFeeProductId, notes: input.notes ?? `Renovación del contrato ${l.number}`,
+    });
+    await this.db.q.update(lease).set({ renewedFromId: id, depositCollectionId: l.depositCollectionId, depositCollectedAt: l.depositCollectedAt }).where(eq(lease.id, n.id));
+    await this.writeInstallments('lease', n.id, leaseSchedule({ startDate: start, endDate: end, rent, increasePct: l.increasePct, increaseEveryMonths: l.increaseEveryMonths }));
+    await this.db.q.update(lease).set({ status: 'active', updatedAt: new Date().toISOString() }).where(eq(lease.id, n.id));
+    await this.setPropertyStatus(l.propertyId, 'rented');
+    await this.events.publish(LeaseActivated, { aggregateId: n.id, payload: { leaseId: n.id, number: n.number, propertyId: l.propertyId, tenantId: l.tenantId, rent: dec(rent).toString() } });
+    return this.getLease(n.id);
+  }
+
   /** The deposit is a payment without invoice: it stays as a customer advance (a liability) until it is applied or returned. */
   async collectDeposit(id: string, input: { date: string; method: Method; bankAccountId?: string | null; reference?: string | null }) {
     const l = await this.getLease(id);
@@ -214,7 +244,9 @@ export class RealEstateService implements OnModuleInit {
       .where(and(eq(installment.contractKind, 'lease'), eq(installment.contractId, id), eq(installment.status, 'pending'), sql`${installment.dueDate} > ${input.date}`));
     const status = input.date >= l.endDate ? 'ended' : 'terminated';
     await this.db.q.update(lease).set({ status, terminatedAt: input.date, terminationReason: input.reason, updatedAt: new Date().toISOString() }).where(eq(lease.id, id));
-    await this.setPropertyStatus(l.propertyId, 'available');
+    // another active contract on the property (its renewal, or the lease a renewal follows) keeps it rented
+    const [other] = await this.db.q.select({ id: lease.id }).from(lease).where(and(eq(lease.propertyId, l.propertyId), eq(lease.status, 'active'), ne(lease.id, id)));
+    if (!other) await this.setPropertyStatus(l.propertyId, 'available');
     await this.events.publish(LeaseEnded, { aggregateId: id, payload: { leaseId: id, number: l.number, propertyId: l.propertyId, reason: input.reason } });
     return this.getLease(id);
   }

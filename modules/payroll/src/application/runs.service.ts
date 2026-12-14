@@ -1,6 +1,6 @@
 import { Injectable, type OnModuleInit } from '@nestjs/common';
 import { and, asc, desc, eq, gte, inArray, isNull, lte, ne, or, sql } from 'drizzle-orm';
-import { coreTables, DbService, EntityRegistry, EventBus, NumberingService, TemplatesService } from '@erp/core';
+import { coreTables, DbService, EntityRegistry, EventBus, NumberingService, TemplatesService, MailService } from '@erp/core';
 import { dec, type Decimal, DomainError, newId, notFound } from '@erp/kernel';
 import { PAYROLL_ENTITIES, PayrollPaymentPosted, PayrollRunApproved, PayrollRunVoided, type RunKind } from '../contracts/index.js';
 import { calculateEmployee, type CalcResult } from '../domain/calculator.js';
@@ -36,7 +36,7 @@ export interface SettlementContext { employeeId: string; terminationDate: string
 export class RunsService implements OnModuleInit {
   constructor(
     private readonly db: DbService, private readonly concepts: ConceptsService, private readonly employees: EmployeesService, private readonly numbering: NumberingService,
-    private readonly events: EventBus, private readonly entities: EntityRegistry, private readonly templates: TemplatesService,
+    private readonly events: EventBus, private readonly entities: EntityRegistry, private readonly templates: TemplatesService, private readonly mail: MailService,
   ) {}
 
   onModuleInit(): void {
@@ -314,6 +314,37 @@ export class RunsService implements OnModuleInit {
     const tpl = await this.templates.defaultFor(PAYROLL_ENTITIES.payslip);
     if (!tpl) throw new DomainError('NO_TEMPLATE', 'No hay plantilla de rol de pagos', 'business_rule');
     return this.templates.renderPdf(tpl, re.id);
+  }
+
+  /** E-mails each employee their payslip (PDF) of an approved run. Employees without e-mail are reported back. */
+  async emailPayslips(runId: string) {
+    const [r] = await this.db.q.select().from(run).where(and(eq(run.id, runId), eq(run.companyId, this.db.companyId)));
+    if (!r) throw notFound('Rol de pagos', runId);
+    if (r.status !== 'posted') throw new DomainError('NOT_POSTED', 'Envíe los roles cuando la nómina esté aprobada', 'business_rule');
+    const tpl = await this.templates.defaultFor(PAYROLL_ENTITIES.payslip);
+    if (!tpl) throw new DomainError('NO_TEMPLATE', 'No hay plantilla de rol de pagos', 'business_rule');
+    const rows = await this.db.q.select({ id: runEmployee.id, name: coreTables.party.legalName, email: coreTables.party.email, net: runEmployee.net })
+      .from(runEmployee).innerJoin(employee, eq(employee.id, runEmployee.employeeId)).innerJoin(coreTables.party, eq(coreTables.party.id, employee.partyId))
+      .where(eq(runEmployee.runId, runId)).orderBy(asc(coreTables.party.legalName));
+    const [c] = await this.db.q.select({ name: coreTables.company.legalName }).from(coreTables.company).where(eq(coreTables.company.id, this.db.companyId));
+    const sent: string[] = [];
+    const withoutEmail: string[] = [];
+    const failed: Array<{ name: string; error: string }> = [];
+    for (const e of rows) {
+      if (!e.email) { withoutEmail.push(e.name); continue; }
+      try {
+        const pdf = await this.templates.renderPdf(tpl, e.id);
+        await this.mail.send({
+          to: e.email, subject: `Rol de pagos ${r.description} — ${c?.name ?? ''}`,
+          text: `Estimado(a) ${e.name}:\n\nAdjuntamos su rol de pagos de ${r.description}. Valor neto a recibir: ${dec(e.net).toFixed(2)} USD.\n\n${c?.name ?? ''}`,
+          attachments: [{ filename: `rol-${r.number ?? r.id.slice(0, 8)}.pdf`, content: pdf, contentType: 'application/pdf' }],
+        });
+        sent.push(e.name);
+      } catch (err) {
+        failed.push({ name: e.name, error: (err as Error).message });
+      }
+    }
+    return { sent: sent.length, withoutEmail, failed };
   }
 
   /** Total paid/accrued per concept for an employee (history in the employee file). */

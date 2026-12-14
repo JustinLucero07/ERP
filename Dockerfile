@@ -40,6 +40,8 @@ COPY --from=server-deps --chown=node:node /app/localization ./localization
 COPY --from=server-deps --chown=node:node /app/integrations ./integrations
 COPY --from=server-deps --chown=node:node /app/apps/api ./apps/api
 COPY --from=server-deps --chown=node:node /app/apps/worker ./apps/worker
+# user manuals: the knowledge base of the AI assistant
+COPY --from=server-deps --chown=node:node /app/docs/manual ./docs/manual
 # working directory = the worker; the API next to it
 WORKDIR /app/apps/worker
 RUN ln -s /app/apps/api /app/apps/worker/api

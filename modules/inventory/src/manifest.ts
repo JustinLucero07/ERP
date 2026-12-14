@@ -11,9 +11,9 @@ import { InventorySettingsSchema, InventorySettingsService } from './application
 import { InventoryCompanyCreated, InventoryModuleEnabled, InventorySetup, NotifyBelowMinimum } from './application/setup.handlers.js';
 import { StockEngine } from './application/stock-engine.service.js';
 import { InventoryPortToken } from './contracts/index.js';
-import { InventoryValueWidget, INVENTORY_DATASETS, LowStockWidget, OPENING_STOCK_COLUMNS, OpeningStockImporter, PRODUCT_COLUMNS, ProductsImporter } from './insights.js';
+import { InventoryValueWidget, INVENTORY_DATASETS, LowStockWidget, OPENING_STOCK_COLUMNS, CountLinesImporter, OpeningStockImporter, PRODUCT_COLUMNS, ProductsImporter } from './insights.js';
 
-const providers = [InventoryValueWidget, LowStockWidget, ProductsImporter, OpeningStockImporter, 
+const providers = [CountLinesImporter, InventoryValueWidget, LowStockWidget, ProductsImporter, OpeningStockImporter, 
   InventorySettingsService, StockEngine, CatalogService, InventoryDocumentsService, InventoryQueriesService, InventoryPortService,
   InventorySetup, InventoryCompanyCreated, InventoryModuleEnabled, NotifyBelowMinimum,
 ];
@@ -40,6 +40,11 @@ export const inventoryManifest = defineModule({
     { code: 'inventory.opening_stock', label: 'Saldos iniciales de inventario', description: 'Cantidades y costos de arranque; se contabilizan contra el patrimonio de apertura.',
       permission: 'inventory.adjustment.post', columns: OPENING_STOCK_COLUMNS, unit: { by: 'warehouse' }, handler: OpeningStockImporter, order: 21,
       params: [{ key: 'date', label: 'la fecha de los saldos', type: 'date', required: true }] },
+    { code: 'inventory.count_lines', label: 'Conteo de la toma física', description: 'Cantidades contadas por producto (y lote), para cargar una toma física desde Excel o una lectora.',
+      permission: 'inventory.count.write', handler: CountLinesImporter, order: 22, contextual: true,
+      columns: [{ key: 'product', header: 'Código de producto', type: 'text', required: true }, { key: 'lot', header: 'Lote', type: 'text' },
+        { key: 'counted', header: 'Cantidad contada', type: 'number', required: true }],
+      params: [{ key: 'count', label: 'la toma física', type: 'text', required: true }] },
   ],
   settings: InventorySettingsSchema,
   provides: [{ port: InventoryPortToken, implementation: InventoryPortService }],

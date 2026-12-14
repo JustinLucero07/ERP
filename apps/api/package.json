@@ -21,6 +21,7 @@
   },
   "dependencies": {
     "@erp/accounting": "workspace:^",
+    "@erp/assistant": "workspace:^",
     "@erp/banking": "workspace:^",
     "@erp/core": "workspace:*",
     "@erp/distribution": "workspace:^",

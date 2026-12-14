@@ -1,4 +1,5 @@
 import { accountingManifest } from '@erp/accounting';
+import { assistantManifest } from '@erp/assistant';
 import { bankingManifest } from '@erp/banking';
 import { coreManifest } from '@erp/core';
 import { distributionManifest } from '@erp/distribution';
@@ -19,4 +20,4 @@ import type { ModuleManifest } from '@erp/module-sdk';
  * Order does not matter: the registry sorts by dependencies.
  */
 export const installedModules: ModuleManifest[] = [coreManifest, ecuadorManifest, inventoryManifest, purchasingManifest, salesManifest, accountingManifest, bankingManifest, payrollManifest,
-  manufacturingManifest, fieldServicesManifest, opticsManifest, realEstateManifest, distributionManifest, reportingManifest];
+  manufacturingManifest, fieldServicesManifest, opticsManifest, realEstateManifest, distributionManifest, reportingManifest, assistantManifest];

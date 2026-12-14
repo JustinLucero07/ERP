@@ -152,3 +152,15 @@ Estado: **Propuesto** hasta aprobación. Las marcadas con ⚠️ afectan la esca
 | Fecha de emisión | En producción, solo la fecha de hoy (margen configurable) | Transmisión inmediata exigida desde 2026. |
 | RUC del proveedor del sistema | Variable de instalación con valor propio por empresa; se omite si es el RUC de la empresa | Res. NAC-DGERCGC26-00000027 aplica a sistemas de terceros. |
 
+## Ajustes durante las Fases 9b–9d
+
+| Tema | Decisión | Motivo |
+|---|---|---|
+| Asistente sin transacción larga | Decorador `@LongRunning()`: permisos en una transacción corta y cada paso del chat en la suya | Un modelo que tarda minutos no debe bloquear conexiones ni filas. |
+| Datos para la IA | Herramientas de solo lectura sobre las fuentes de reportes (`ReportingPort`) y `assistantTools` declaradas por los módulos | Reutiliza la lista blanca de campos y los permisos existentes; la IA nunca escribe SQL ni modifica datos. |
+| Vectores | `real[]` + coseno en la aplicación, fusionado con texto completo | El corpus (manuales + notas) es pequeño; evita exigir pgvector. Con decenas de miles de fragmentos conviene pgvector. |
+| Modelo | Ollama con `qwen3.5:4b` y `qwen3-embedding:0.6b` por defecto, en un servidor aparte con HTTPS y token | Cabe en 8 GB de RAM; aislado del ERP; reemplazable por cualquier API compatible con OpenAI. |
+| Reservas | La fuente declara su reserva completa (`setReservations`), no movimientos de reserva | Idempotente: no quedan reservas huérfanas si un paso falla o se repite. |
+| Importadores contextuales | `contextual: true` en el manifest | Reutiliza el motor de importación (vista previa, errores por fila, todo o nada) para importaciones que dependen de un documento. |
+| Recuperación de contraseña | Token aleatorio de un uso, solo su hash en la base, 30 min, misma respuesta para correos inexistentes | No revela cuentas y un volcado de la base no sirve para entrar. |
+

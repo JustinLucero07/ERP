@@ -12,9 +12,10 @@
 
 ## Pasos
 
-1. **Cotizaciones → Nueva:** cliente, productos, precios, descuentos, validez. Imprima el PDF y márquela como *enviada*;
-   luego *aceptada* o *rechazada*. *Convertir en pedido* cuando el cliente acepta.
-2. **Pedidos:** desde el pedido: *Despachar* y/o *Facturar* (total o parcial).
+1. **Cotizaciones → Nueva:** cliente, productos, precios, descuentos, validez. **Enviar por correo** manda el PDF al cliente
+   (o a otra dirección) y la marca como enviada; luego *aceptada* o *rechazada*. *Convertir en pedido* cuando el cliente acepta.
+2. **Pedidos:** al **confirmar** se reserva la mercadería en la bodega (si falta stock, el sistema lo avisa). Desde el pedido:
+   *Despachar* y/o *Facturar* (total o parcial); la reserva baja con cada despacho y se libera si el pedido se anula.
 3. **Despachos:** salida de bodega (con lotes/series).
 4. **Facturas → Nueva:**
    - Cliente (consumidor final si no tiene identificación, dentro del límite legal), sucursal, productos, forma de pago.

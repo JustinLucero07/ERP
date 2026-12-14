@@ -4,7 +4,16 @@
 
 1. Abra la dirección del sistema e ingrese su correo y contraseña.
 2. Si tiene verificación en dos pasos, escriba el código de su aplicación autenticadora.
-3. Cambie su contraseña y active la verificación en dos pasos desde su perfil (menú de usuario, arriba a la derecha).
+3. Cambie su contraseña y active la verificación en dos pasos desde su perfil.
+4. ¿Olvidó la contraseña? En la pantalla de ingreso pulse **¿Olvidó su contraseña?**: recibirá un enlace por correo (vale
+   30 minutos y se usa una vez). Al cambiarla se cierran las sesiones abiertas en otros equipos.
+
+## Moverse por el sistema
+
+- **Buscar (`Ctrl+K`):** escriba el nombre de una pantalla («kardex», «facturas») y pulse Enter; o escriba una pregunta y
+  envíela al asistente.
+- **Asistente (`Ctrl+J`):** ver [guía 8](08-reportes-importacion.md#asistente-ia).
+- Los grupos del menú se pliegan y recuerdan cómo los dejó. En el celular el menú se abre con el botón ☰.
 
 ## Crear una empresa con el asistente
 

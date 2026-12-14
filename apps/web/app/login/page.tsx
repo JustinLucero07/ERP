@@ -4,6 +4,8 @@ import { type FormEvent, Suspense, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Field, Input } from '@/components/ui/field';
 import { Alert } from '@/components/ui/misc';
+import { AuthLayout } from '@/components/auth-layout';
+import Link from 'next/link';
 import { ApiError, post, setAccessToken } from '@/lib/api';
 import { useErrorText } from '@/lib/use-error-text';
 
@@ -46,13 +48,14 @@ function LoginForm() {
   }
 
   return (
-    <form onSubmit={onSubmit} className="flex w-full max-w-sm flex-col gap-4">
+    <form onSubmit={onSubmit} className="flex w-full flex-col gap-4">
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">{mfaToken ? 'Verificación en dos pasos' : 'Ingresar'}</h1>
         <p className="mt-1 text-base text-ink-soft">
           {mfaToken ? 'Escriba el código de 6 dígitos de su aplicación de autenticación.' : 'Use el correo y la contraseña que le entregó su administrador.'}
         </p>
       </div>
+      {params.get('reset') && !error && !mfaToken && <Alert tone="ok">Su contraseña se actualizó. Ingrese con la nueva.</Alert>}
       {error && <Alert>{error}</Alert>}
       {mfaToken ? (
         <Field label="Código">
@@ -65,24 +68,11 @@ function LoginForm() {
         </>
       )}
       <Button type="submit" disabled={busy} className="mt-1">{busy ? 'Verificando…' : mfaToken ? 'Verificar' : 'Ingresar'}</Button>
+      {!mfaToken && <Link href="/forgot-password" className="text-center text-base text-primary hover:underline">¿Olvidó su contraseña?</Link>}
     </form>
   );
 }
 
 export default function LoginPage() {
-  return (
-    <main className="grid min-h-dvh md:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
-      <aside className="hidden flex-col justify-between bg-primary-strong p-10 text-white md:flex">
-        <span className="text-lg font-semibold">ERP</span>
-        <div className="max-w-sm">
-          <p className="text-2xl leading-snug font-medium">Una sola operación actualiza inventario, cartera y contabilidad.</p>
-          <p className="mt-3 text-base text-white/70">Cada empresa tiene su propio color en la barra lateral, para que siempre sepa dónde está registrando.</p>
-        </div>
-        <span className="text-sm text-white/50">Instalación propia</span>
-      </aside>
-      <div className="flex items-center justify-center p-6">
-        <Suspense><LoginForm /></Suspense>
-      </div>
-    </main>
-  );
+  return <AuthLayout><Suspense><LoginForm /></Suspense></AuthLayout>;
 }

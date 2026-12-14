@@ -18,6 +18,7 @@ export const property = s.table('property', {
 export type LeaseStatus = 'draft' | 'active' | 'ended' | 'terminated';
 export const lease = s.table('lease', {
   id: uuid('id').primaryKey(), companyId: uuid('company_id').notNull(), number: text('number').notNull(), propertyId: uuid('property_id').notNull(), tenantId: uuid('tenant_id').notNull(),
+  renewedFromId: uuid('renewed_from_id'),
   startDate: d('start_date').notNull(), endDate: d('end_date').notNull(), rent: num('rent').notNull(), billingProductId: uuid('billing_product_id').notNull(),
   paymentTermsDays: integer('payment_terms_days').notNull().default(5), depositAmount: num('deposit_amount').notNull().default('0'), depositCollectionId: uuid('deposit_collection_id'),
   depositCollectedAt: d('deposit_collected_at'), increasePct: num('increase_pct').notNull().default('0'), increaseEveryMonths: integer('increase_every_months').notNull().default(12),

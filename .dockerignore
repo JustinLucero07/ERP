@@ -12,6 +12,7 @@
 backups
 secrets
 tests
-docs
+docs/*
+!docs/manual
 tools
 infra/docker/*.env

@@ -18,11 +18,12 @@ creados.
 ## Rol de pago mensual
 
 1. **Roles de pago → Nuevo:** período. El sistema incluye los empleados activos y calcula todo.
-2. Ingrese las novedades (horas extra, faltas, comisiones).
+2. Ingrese las novedades (horas extra, faltas, comisiones) en la pestaña *Novedades* o con **Novedades desde Excel**
+   (código o cédula del empleado, variable y valor).
 3. **Calcular** de nuevo tras cada cambio, revise y **Aprobar** (debe hacerlo un usuario distinto del que calculó): genera el
    asiento de nómina y las provisiones.
 4. **Pagar:** registra el pago desde la cuenta bancaria; descargue el **archivo para el banco** y el **rol individual** (PDF) de
-   cada empleado.
+   cada empleado. **Enviar roles por correo** manda a cada empleado su rol en PDF (indica quién no tiene correo).
 
 ## Vacaciones, permisos y liquidaciones
 

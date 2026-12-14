@@ -34,6 +34,12 @@ x-app-env: &app-env
   SRI_BASE_URL: ""
   # RUC of whoever provides this installation as an invoicing service (SRI ficha 2.34, anexo 26); empty = in-house system
   SRI_SOFTWARE_PROVIDER_RUC: ${SRI_SOFTWARE_PROVIDER_RUC:-}
+  # AI assistant: none | ollama | openai. Local model: install.sh --ai (service "ollama", profile "ai"); separate server: infra/ai
+  AI_PROVIDER: ${AI_PROVIDER:-none}
+  AI_BASE_URL: ${AI_BASE_URL:-}
+  AI_API_KEY: ${AI_API_KEY:-}
+  AI_MODEL: ${AI_MODEL:-qwen3.5:4b}
+  AI_EMBED_MODEL: ${AI_EMBED_MODEL:-qwen3-embedding:0.6b}
 
 services:
   postgres:
@@ -140,7 +146,20 @@ services:
     depends_on: { postgres: { condition: service_healthy } }
     logging: *logging
 
+  # Optional local model for the AI assistant (COMPOSE_PROFILES=ai, set by install.sh --ai). Not published: only the API reaches it.
+  ollama:
+    image: ollama/ollama:latest
+    profiles: ["ai"]
+    restart: unless-stopped
+    environment:
+      OLLAMA_KEEP_ALIVE: 30m
+      OLLAMA_NUM_PARALLEL: "1"
+      OLLAMA_MAX_LOADED_MODELS: "2"
+    volumes: [ollama:/root/.ollama]
+    logging: *logging
+
 volumes:
+  ollama:
   pgdata:
   valkeydata:
   s3data:

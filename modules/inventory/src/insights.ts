@@ -137,3 +137,22 @@ export class OpeningStockImporter implements ImportHandler {
     await this.docs.postAdjustment(adj.id);
   }
 }
+
+/** Counted quantities of an open physical count, from a spreadsheet (product code, lot, quantity). */
+@Injectable()
+export class CountLinesImporter implements ImportHandler {
+  constructor(private readonly docs: InventoryDocumentsService) {}
+  async importUnit(unit: ImportUnit, params: Record<string, string>) {
+    const count = await this.docs.getCount(params.count!);
+    if (count.status !== 'draft') throw new DomainError('VALIDATION', 'La toma física ya está cerrada', 'business_rule');
+    const updates: Array<{ lineId: string; countedQty: string }> = [];
+    for (const [i, r] of unit.rows.entries()) {
+      const code = String(r.product).trim().toLowerCase();
+      const lotCode = r.lot === undefined || r.lot === null || r.lot === '' ? null : String(r.lot).trim().toLowerCase();
+      const line = count.lines.find((l) => l.productCode.toLowerCase() === code && (lotCode === null ? true : (l.lotCode ?? '').toLowerCase() === lotCode));
+      if (!line) throw new DomainError('VALIDATION', `Fila ${unit.lines[i]}: ${String(r.product)}${lotCode ? ` lote ${String(r.lot)}` : ''} no está en esta toma física`, 'validation', { issues: [{ path: 'product', message: 'No está en la toma' }] });
+      updates.push({ lineId: line.id, countedQty: String(r.counted) });
+    }
+    await this.docs.setCounted(count.id, updates);
+  }
+}

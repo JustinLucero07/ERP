@@ -1,7 +1,8 @@
 'use client';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Download, FileSpreadsheet, Upload } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
+import { Suspense, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Field, Input } from '@/components/ui/field';
 import { Alert, Badge, EmptyState, PageHeader, Section, Spinner } from '@/components/ui/misc';
@@ -11,21 +12,27 @@ import { ApiError, apiBinary, get, openFile } from '@/lib/api';
 import { useErrorText } from '@/lib/use-error-text';
 import { cn, formatDateTime } from '@/lib/utils';
 
-interface Importer { code: string; label: string; description?: string; module: string; columns: Array<{ key: string; header: string; required?: boolean }>;
+interface Importer { code: string; label: string; description?: string; module: string; contextual?: boolean; columns: Array<{ key: string; header: string; required?: boolean }>;
   params?: Array<{ key: string; label: string; type: string; required?: boolean }> }
 interface Result { jobId: string | null; mode: 'preview' | 'run'; status: 'ok' | 'failed'; totalRows: number; units: number; imported: number;
   errors: Array<{ line: number; column: string | null; message: string }> }
 interface Job { id: string; importer: string; filename: string | null; status: 'imported' | 'failed'; totalRows: number; imported: number; errorCount: number; createdAt: string }
 
-export default function ImportPage() {
+export default function Page() { return <Suspense><ImportPage /></Suspense>; }
+
+/** ?importer=code&<param>=value&ref=label opens a contextual importer (e.g. from a physical count) with its parameter filled in. */
+function ImportPage() {
+  const url = useSearchParams();
+  const fromUrl = url.get('importer');
   const qc = useQueryClient();
   const toast = useToast();
   const errorText = useErrorText();
   const list = useQuery({ queryKey: ['importers'], queryFn: () => get<Importer[]>('/imports') });
   const jobs = useQuery({ queryKey: ['import-jobs'], queryFn: () => get<Job[]>('/imports/jobs') });
-  const [sel, setSel] = useState<string | null>(null);
+  const [sel, setSel] = useState<string | null>(fromUrl);
   const [file, setFile] = useState<File | null>(null);
-  const [params, setParams] = useState<Record<string, string>>({});
+  const [params, setParams] = useState<Record<string, string>>(() => Object.fromEntries([...url.entries()].filter(([k]) => !['importer', 'ref'].includes(k))));
+  const locked = fromUrl ? new Set([...url.keys()]) : new Set<string>();
   const [result, setResult] = useState<Result | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -46,15 +53,16 @@ export default function ImportPage() {
     } catch (e) { setError(e instanceof ApiError ? errorText(e) : 'Error inesperado'); setResult(null); }
     finally { setBusy(false); }
   };
-  const pick = (code: string) => { setSel(code); setFile(null); setResult(null); setError(null); setParams({}); };
+  const pick = (code: string) => { setSel(code); setFile(null); setResult(null); setError(null); setParams(code === fromUrl ? Object.fromEntries([...url.entries()].filter(([k]) => !['importer', 'ref'].includes(k))) : {}); };
+  const visible = list.data?.filter((i) => !i.contextual || i.code === fromUrl) ?? [];
   const label = (code: string) => list.data?.find((i) => i.code === code)?.label ?? code;
   return (
     <>
       <PageHeader title="Importar datos desde Excel" description="Descargue la plantilla, complétela y súbala. La vista previa valida todo con las mismas reglas de las pantallas; la importación es completa o no se hace." />
-      {list.isLoading ? <Spinner /> : !list.data?.length ? <EmptyState title="No tiene permisos para importar datos" /> : (
+      {list.isLoading ? <Spinner /> : !visible.length ? <EmptyState title="No tiene permisos para importar datos" /> : (
         <div className="grid grid-cols-[20rem_1fr] gap-4">
           <ul className="flex flex-col gap-1">
-            {list.data.map((i) => (
+            {visible.map((i) => (
               <li key={i.code}><button type="button" onClick={() => pick(i.code)} className={cn('w-full rounded-md border px-3 py-2 text-left', sel === i.code ? 'border-primary bg-primary-wash' : 'border-line bg-surface hover:bg-paper')}>
                 <span className="flex items-center gap-2 font-medium"><FileSpreadsheet className="size-4 text-ink-faint" />{i.label}</span>
                 {i.description && <span className="mt-0.5 block text-sm text-ink-soft">{i.description}</span>}
@@ -68,7 +76,9 @@ export default function ImportPage() {
                   <ol className="flex flex-col gap-3">
                     <li><span className="font-medium">1. Plantilla.</span> <Button size="sm" variant="secondary" onClick={() => void openFile(`/imports/${imp.code}/template`, { download: `plantilla-${imp.code}.xlsx` })}><Download className="size-3.5" />Descargar plantilla</Button>
                       <span className="ml-2 text-sm text-ink-soft">Columnas obligatorias: {imp.columns.filter((c) => c.required).map((c) => c.header).join(', ')}.</span></li>
-                    {imp.params?.map((p) => <li key={p.key}><Field label={p.label.charAt(0).toUpperCase() + p.label.slice(1)}>{(fp) => <Input {...fp} className="w-48" type={p.type === 'date' ? 'date' : 'text'} value={params[p.key] ?? ''} onChange={(e) => { setParams({ ...params, [p.key]: e.target.value }); setResult(null); }} />}</Field></li>)}
+                    {imp.params?.map((p) => locked.has(p.key)
+                      ? <li key={p.key}><span className="font-medium">{p.label.charAt(0).toUpperCase() + p.label.slice(1)}:</span> {url.get('ref') ?? params[p.key]}</li>
+                      : <li key={p.key}><Field label={p.label.charAt(0).toUpperCase() + p.label.slice(1)}>{(fp) => <Input {...fp} className="w-48" type={p.type === 'date' ? 'date' : 'text'} value={params[p.key] ?? ''} onChange={(e) => { setParams({ ...params, [p.key]: e.target.value }); setResult(null); }} />}</Field></li>)}
                     <li className="flex items-center gap-2"><span className="font-medium">2. Archivo.</span>
                       <input ref={input} type="file" accept=".xlsx" className="hidden" onChange={(e) => { setFile(e.target.files?.[0] ?? null); setResult(null); }} />
                       <Button size="sm" variant="secondary" onClick={() => input.current?.click()}><Upload className="size-3.5" />{file ? 'Cambiar archivo' : 'Elegir archivo .xlsx'}</Button>

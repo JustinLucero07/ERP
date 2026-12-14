@@ -16,6 +16,7 @@ const price = num(6, false);
 const pct = z.union([z.number(), z.string()]).transform(String).pipe(z.string().regex(/^\d{1,3}(\.\d{1,4})?$/)).refine((v) => Number(v) <= 100, 'Máximo 100').nullable().optional();
 const custom = z.record(z.string(), z.unknown()).optional();
 const taxIds = z.array(z.uuid()).max(5).nullable().optional();
+const QuotationEmailBody = z.object({ to: z.email().nullable().optional(), message: z.string().max(2000).nullable().optional() });
 const VoidBody = z.object({ reason: z.string().trim().min(3).max(500) });
 
 const OrderBody = z.object({
@@ -74,6 +75,8 @@ export class SalesController {
   @RequirePermission('sales.order.write') @Put('orders/:id') @Input({ body: OrderBody }) update(@Param('id', ParseUUIDPipe) id: string, @ValidBody() b: z.infer<typeof OrderBody>) { return this.orders.save(id, b); }
   @RequirePermission('sales.order.write') @Post('orders/:id/quotation-action') @HttpCode(200) @Input({ body: QuotationAction })
   quotationAction(@Param('id', ParseUUIDPipe) id: string, @ValidBody() b: z.infer<typeof QuotationAction>) { return this.orders.quotationAction(id, b.action); }
+  @RequirePermission('sales.order.write') @Post('quotations/:id/email') @HttpCode(200) @Input({ body: QuotationEmailBody })
+  emailQuotation(@Param('id', ParseUUIDPipe) id: string, @ValidBody() b: z.infer<typeof QuotationEmailBody>) { return this.orders.emailQuotation(id, b.to ?? null, b.message ?? null); }
   @RequirePermission('sales.order.write') @Post('orders/:id/confirm') @HttpCode(200) confirm(@Param('id', ParseUUIDPipe) id: string) { return this.orders.confirm(id); }
   @RequirePermission('sales.order.write') @Post('orders/:id/cancel') @HttpCode(200) cancel(@Param('id', ParseUUIDPipe) id: string) { return this.orders.cancel(id); }
 
