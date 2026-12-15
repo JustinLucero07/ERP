@@ -143,6 +143,23 @@ export interface SearchProviderDef {
   provider: ClassRef<SearchProvider>;
 }
 
+/** Phase 10b: smart alert found by a module ("selling below cost", "customer pays later and later"). */
+export interface InsightFinding {
+  /** stable id of the finding inside its rule (e.g. the product id), so the user can dismiss it */
+  key: string;
+  severity: 'info' | 'warn' | 'danger';
+  title: string;
+  body?: string | null;
+  link?: string | null;
+}
+export interface InsightRule { evaluate(): Promise<InsightFinding[]> }
+export interface InsightRuleDef { code: string; label: string; permission: string; rule: ClassRef<InsightRule> }
+
+/** Phase 10b: expected money movement for the cash-flow forecast (positive in, negative out). */
+export interface CashflowItem { date: string; amount: number; label: string; kind: 'receivable' | 'payable' | 'payroll' | 'tax' | 'other'; overdue?: boolean; link?: string | null }
+export interface CashflowSource { flows(from: string, to: string): Promise<CashflowItem[]> }
+export interface CashflowSourceDef { code: string; label: string; permission: string; source: ClassRef<CashflowSource> }
+
 export interface AssistantToolDef {
   /** module-prefixed, snake case after the dot, e.g. "sales.customer_balance" */
   code: string;
@@ -240,6 +257,10 @@ export interface ModuleManifest {
   checklist?: ChecklistStepDef[];
   /** Phase 10: global search providers (Ctrl+K) */
   search?: SearchProviderDef[];
+  /** Phase 10b: smart alerts on the home page and in the daily summary */
+  insights?: InsightRuleDef[];
+  /** Phase 10b: expected inflows/outflows for the cash-flow forecast */
+  cashflows?: CashflowSourceDef[];
 }
 
 const CODE_RE = /^[a-z][a-z0-9_-]*$/;
@@ -269,6 +290,10 @@ export function defineModule(manifest: ModuleManifest): ModuleManifest {
     if (by && !i.columns.some((c) => c.key === by)) throw new Error(`Importer ${i.code} groups by an unknown column`);
   }
   for (const t of manifest.scheduled ?? []) own('Scheduled task', t.code);
+  for (const c of manifest.checklist ?? []) own('Checklist step', c.code, c.permission);
+  for (const p of manifest.search ?? []) own('Search provider', p.code, p.permission);
+  for (const r of manifest.insights ?? []) own('Insight rule', r.code, r.permission);
+  for (const c of manifest.cashflows ?? []) own('Cash-flow source', c.code, c.permission);
   for (const t of manifest.assistantTools ?? []) {
     own('Assistant tool', t.code, t.permission);
     if (!/^[a-z][a-z0-9_-]*\.[a-z][a-z0-9_]*$/.test(t.code)) throw new Error(`Invalid assistant tool code "${t.code}"`);

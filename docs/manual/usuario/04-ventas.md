@@ -24,6 +24,20 @@
      cobrar, firma el XML y lo envía al SRI.
 5. **Cobros → Nuevo:** cliente, cuenta bancaria o caja, facturas que cancela, y las **retenciones** que le hizo el cliente.
 
+## Dictar una factura
+
+**Ventas → Facturas → Dictar**: pulse el micrófono y diga la venta, o escríbala. Por ejemplo: «Factúrale a Distribuidora
+Andes 10 detergentes a 5 dólares y 3 ácido cítrico, a crédito 30 días».
+
+- El asistente propone el cliente, los productos, las cantidades (también en palabras: «veinte», «una docena»), los
+  precios dichos y el plazo («de contado», «a 30 días»). Lo que no entendió o no encontró aparece como aviso.
+- Corrija lo necesario (cada línea ofrece los productos parecidos) y pulse **Crear borrador**. Los precios que no dijo se
+  toman de la lista del producto.
+- La factura queda en **borrador**: se revisa y se emite como cualquier otra. El asistente nunca emite.
+
+El dictado por voz funciona en Chrome, Edge y Safari; el navegador transcribe el audio y al sistema solo llega el texto.
+Sin el modelo de IA configurado, el sistema entiende frases con la forma del ejemplo.
+
 ## Estado del comprobante electrónico
 
 **Facturación electrónica → Comprobantes SRI** lista facturas, notas de crédito, retenciones y guías con su estado:
@@ -68,3 +82,19 @@ del SRI) y para servicios de transporte comercial; el sistema lo pone en cada co
 ## Cuentas por cobrar
 
 **Ventas → Cuentas por cobrar:** saldo por cliente y antigüedad; estado de cuenta en PDF para enviar al cliente.
+
+## Cobranza automática
+
+**Ventas → Cobranza automática**: el sistema envía por correo recordatorios de pago a los clientes, con su estado de
+cuenta (todas sus facturas pendientes y el total).
+
+1. Revise los **pasos**: por defecto, 3 días antes del vencimiento, el día del vencimiento, y 7 y 15 días después. Puede
+   cambiar el día, el asunto y el texto de cada uno, agregar o quitar pasos. En los textos use `{{cliente}}`,
+   `{{factura}}`, `{{vence}}`, `{{saldo}}`, `{{dias}}` (días de atraso) y `{{empresa}}`.
+2. Excluya a los clientes que no deben recibirlos (por ejemplo, los que pagan por convenio).
+3. Marque **Enviar recordatorios automáticamente** y pulse **Guardar**. El sistema revisa cada media hora.
+
+Reglas: cada recordatorio se envía **una sola vez** por factura; un cliente nunca recibe dos el mismo día (si una factura
+vence hoy no le llega también el de «3 días antes»); si el servidor estuvo apagado, un recordatorio atrasado se envía
+hasta 3 días después. Los clientes **sin correo** se omiten y quedan anotados en **Últimos recordatorios**, para llamarlos.
+**Enviar ahora** procesa los del día sin esperar.

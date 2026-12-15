@@ -1,4 +1,5 @@
 import { Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Put } from '@nestjs/common';
+import { DunningService } from '../application/dunning.service.js';
 import { ApiTags } from '@nestjs/swagger';
 import { z } from 'zod';
 import { Input, ModuleCode, RequirePermission, ValidBody, ValidQuery } from '@erp/core';
@@ -53,11 +54,25 @@ const PriceListBody = z.object({ code: z.string().trim().min(1).max(30), name: z
   items: z.array(z.object({ productId: z.uuid(), uomId: z.uuid(), minQty: qty.optional(), price })).max(5000) });
 const PriceQuery = z.object({ customerId: z.uuid().optional(), productId: z.uuid(), uomId: z.uuid(), qty: qty.default('1') });
 
+const DunningBody = z.object({
+  enabled: z.boolean(),
+  steps: z.array(z.object({ days: z.number().int().min(-30).max(180), subject: z.string().trim().min(3).max(150), message: z.string().trim().min(10).max(2000) })).max(8)
+    .refine((st) => new Set(st.map((x) => x.days)).size === st.length, 'Dos pasos no pueden tener el mismo día'),
+  excludedPartyIds: z.array(z.uuid()).max(500).default([]),
+});
+
 @ApiTags('sales')
 @ModuleCode('sales')
 @Controller('sales')
 export class SalesController {
-  constructor(private readonly orders: SalesOrdersService, private readonly invoices: SalesInvoicesService, private readonly ar: ReceivablesService, private readonly common: SalesCommon) {}
+  constructor(private readonly orders: SalesOrdersService, private readonly invoices: SalesInvoicesService, private readonly ar: ReceivablesService, private readonly common: SalesCommon,
+    private readonly dunning: DunningService) {}
+
+  // automatic collection reminders (Phase 10b)
+  @RequirePermission('sales.receivable.read') @Get('dunning/policy') dunningPolicy() { return this.dunning.policy(); }
+  @RequirePermission('sales.dunning.manage') @Put('dunning/policy') @Input({ body: DunningBody }) saveDunning(@ValidBody() b: z.infer<typeof DunningBody>) { return this.dunning.savePolicy(b); }
+  @RequirePermission('sales.receivable.read') @Get('dunning/log') dunningLog() { return this.dunning.log(); }
+  @RequirePermission('sales.dunning.manage') @Post('dunning/run') @HttpCode(200) runDunning() { return this.dunning.runCompany(); }
 
   @RequirePermission('sales.order.read') @Get('prices') @Input({ query: PriceQuery }) price(@ValidQuery() q: z.infer<typeof PriceQuery>) { return this.common.resolvePrice(q.customerId ?? null, q.productId, q.uomId, q.qty); }
   @RequirePermission('sales.order.read') @Get('customers/:partyId') profile(@Param('partyId', ParseUUIDPipe) id: string) { return this.ar.profile(id); }

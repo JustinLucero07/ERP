@@ -12,8 +12,9 @@ import { PayrollDataPortToken, PayrollRulesPort } from './contracts/index.js';
 import { PayrollDataService } from './application/payroll-data.service.js';
 import { GenericPayrollRules } from './domain/generic-rules-provider.js';
 import { NoveltiesImporter, PAYROLL_DATASETS, PayrollWidget } from './insights.js';
+import { PayrollCashflow } from './cashflow.js';
 
-const providers = [NoveltiesImporter, PayrollWidget, PayrollDataService, EmployeesService, ConceptsService, RunsService, LeavesService, SettlementsService, GenericPayrollRules, PayrollCompanyCreated, PayrollModuleEnabled];
+const providers = [PayrollCashflow, NoveltiesImporter, PayrollWidget, PayrollDataService, EmployeesService, ConceptsService, RunsService, LeavesService, SettlementsService, GenericPayrollRules, PayrollCompanyCreated, PayrollModuleEnabled];
 
 @Module({ imports: [CoreModule], controllers: [PayrollController], providers, exports: providers })
 export class PayrollModule {}
@@ -48,6 +49,7 @@ export const payrollManifest = defineModule({
       { event: 'core.module.enabled', handler: PayrollModuleEnabled, mode: 'sync' },
     ],
   },
+  cashflows: [{ code: 'payroll.net', label: 'Nómina', permission: 'payroll.run.read', source: PayrollCashflow }],
   permissions: [
     'payroll.employee.read', 'payroll.employee.write', 'payroll.concept.manage', 'payroll.run.read', 'payroll.run.write', 'payroll.run.approve',
     'payroll.leave.read', 'payroll.leave.write', 'payroll.leave.approve', 'payroll.leave.manage',

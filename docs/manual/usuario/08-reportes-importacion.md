@@ -12,6 +12,10 @@ lleva a la lista correspondiente.
 - **Personalizar:** ordene los indicadores arrastrándolos (o con las flechas ↑ ↓), cambie su tamaño (S, M, L) u ocúltelos;
   los ocultos se recuperan abajo. **Restablecer** vuelve al orden original. Cada usuario tiene su propio inicio en cada
   empresa.
+- **Atención:** alertas que el sistema encuentra solo en sus datos: productos vendidos **por debajo del costo**, clientes
+  que **pagan cada vez más tarde**, productos que **se agotan** en pocos días al ritmo de los últimos 30, y una **caída del
+  margen** del mes. Cada alerta lleva al registro; la **✕** la descarta para usted.
+- **Obligaciones con el SRI:** lo que vence este mes, con semáforo (ver abajo).
 - **Gráficos con detalle:** en «Ventas de los últimos 12 meses», un clic en la barra de un mes abre las facturas de ese mes.
 
 ## Constructor de reportes
@@ -43,6 +47,42 @@ Botón **Asistente** (arriba a la derecha) o `Ctrl+J`. Pregunte en lenguaje norm
 Bajo cada respuesta aparecen las **fuentes** (secciones del manual o datos consultados). El asistente nunca crea, modifica ni
 emite documentos. Las conversaciones quedan en *Conversaciones anteriores* (icono de reloj) y solo las ve usted. Verifique las
 cifras importantes en sus reportes.
+
+## Obligaciones del mes (semáforo tributario)
+
+**Facturación electrónica → Obligaciones del mes** muestra lo que vence con el SRI en el mes:
+
+| Tarjeta | Qué calcula |
+|---|---|
+| **IVA (formulario 104)** del mes anterior | IVA en ventas − IVA en compras (+ IVA retenido a proveedores). Si sale negativo, indica el crédito tributario. |
+| **Retenciones (formulario 103)** del mes anterior | Total retenido en las compras del mes. |
+| **ATS** | El anexo del mes que corresponde presentar; se genera en *Anexos y declaraciones*. |
+
+La **fecha de vencimiento** sale del noveno dígito del RUC (día 10 a 28) y se corre al siguiente día hábil si cae en fin
+de semana o feriado. La tabla de días, los meses del ATS y los feriados son **parámetros** (Configuración → Parámetros,
+grupo `ec.tax`): si el SRI los cambia, se actualizan ahí sin programar. **Verde:** faltan más de 5 días o ya está
+presentada; **amarillo:** 5 días o menos; **rojo:** vencida. Después de declarar en SRI en Línea pulse **Ya la presenté**
+(con el número de comprobante si quiere): se pone en verde y deja de restar en el flujo de caja.
+
+**Antes de declarar** lista lo que conviene corregir: comprobantes sin autorizar o rechazados, compras sin retención
+(si la empresa es obligada a llevar contabilidad o agente de retención), el plazo para pedir anulaciones (hasta el día 7)
+y la firma electrónica por vencer.
+
+Los valores son **estimados** con los documentos contabilizados en el sistema: la declaración se presenta en SRI en
+Línea. Las retenciones de IVA que le hicieron sus clientes reducen el IVA a pagar.
+
+## Comprobantes recibidos
+
+**Facturación electrónica → Comprobantes recibidos** compara lo que sus proveedores le facturaron según el SRI con las
+compras contabilizadas, para no olvidar ninguna en la declaración:
+
+1. En SRI en Línea, **Facturación electrónica → Comprobantes electrónicos recibidos**, elija el mes y descargue el
+   listado (.txt). El sistema no guarda su clave de SRI en Línea.
+2. Súbalo (o pegue claves de acceso sueltas). Cada comprobante aparece como **Registrada**, **Falta registrar** (con el
+   botón **Registrar**, que abre el registro desde el SRI), **Otro tipo** (retenciones que le hicieron sus clientes:
+   regístrelas como cobro con forma de pago «retención»; notas de crédito de proveedores) o **Clave inválida**.
+
+Una factura en borrador cuenta como «falta registrar» hasta que se contabilice.
 
 ## Anexos y declaraciones del SRI
 

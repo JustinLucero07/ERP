@@ -157,6 +157,15 @@ export const userPreference = core.table('user_preference', {
   updatedAt: ts('updated_at').notNull().defaultNow(),
 });
 
+export const insightDismissal = core.table('insight_dismissal', {
+  id: uuid('id').primaryKey(),
+  companyId: uuid('company_id').notNull(),
+  userId: uuid('user_id').notNull(),
+  ruleCode: text('rule_code').notNull(),
+  findingKey: text('finding_key').notNull(),
+  dismissedAt: ts('dismissed_at').notNull().defaultNow(),
+});
+
 export const backupRun = core.table('backup_run', {
   id: uuid('id').primaryKey(),
   requestedBy: uuid('requested_by'),

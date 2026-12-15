@@ -1,6 +1,6 @@
 'use client';
 import { useQuery } from '@tanstack/react-query';
-import { Briefcase, Building, Check, Eye, Factory, Store, Wrench } from 'lucide-react';
+import { Briefcase, Building, Check, Eye, Factory, Search, Sparkles, Store, Wrench } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
@@ -15,6 +15,8 @@ interface Profile { code: string; label: string; description: string; icon?: str
 interface Setup { profiles: Profile[]; modules: Array<{ code: string; label: string; kind: string; dependsOn: string[] }>; localizations: Array<{ code: string; label: string }> }
 const ICONS: Record<string, typeof Store> = { briefcase: Briefcase, store: Store, factory: Factory, wrench: Wrench, eye: Eye, building: Building };
 const STEPS = ['Empresa', 'Tipo de negocio', 'Módulos', 'Confirmar'];
+interface RucInfo { valid: boolean; reason: string | null; found: boolean; legalName: string | null; tradeName: string | null; activity: string | null; status: string | null;
+  obligadoContabilidad: boolean | null; rimpe: boolean | null; suggestedProfile: string | null; message: string | null }
 
 /** Setup wizard: company data → business type → suggested modules → example data. */
 export default function SetupWizardPage() {
@@ -29,11 +31,25 @@ export default function SetupWizardPage() {
   const [sample, setSample] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [ruc, setRuc] = useState<RucInfo | null>(null);
+  const [looking, setLooking] = useState(false);
   if (!me.user.isTenantAdmin) return <EmptyState title="Solo un administrador general puede crear empresas" />;
   if (q.isLoading || !q.data) return <Spinner />;
   const label = (code: string) => (t.has(`module.${code}`) ? t(`module.${code}`) : q.data.modules.find((m) => m.code === code)?.label ?? code);
   // a module cannot be removed while another selected module requires it
   const requiredBy = (code: string) => q.data.modules.filter((m) => modules.includes(m.code) && m.dependsOn.includes(code)).map((m) => label(m.code));
+  // RUC → SRI public data: fills the names and pre-selects the business type (the user can change everything)
+  const lookup = async () => {
+    setLooking(true); setRuc(null);
+    try {
+      const info = await get<RucInfo>(`/ec/ruc/${f.taxId}`);
+      setRuc(info);
+      if (info.found) setF((v) => ({ ...v, legalName: info.legalName ?? v.legalName, tradeName: info.tradeName ?? v.tradeName }));
+      const suggested = q.data.profiles.find((p) => p.code === info.suggestedProfile);
+      if (suggested) { setProfile(suggested); setModules(suggested.modules); }
+    } catch { setRuc({ valid: true, reason: null, found: false, legalName: null, tradeName: null, activity: null, status: null, obligadoContabilidad: null, rimpe: null, suggestedProfile: null, message: 'No se pudo consultar: complete los datos a mano.' }); }
+    finally { setLooking(false); }
+  };
   const create = async () => {
     setBusy(true); setError(null);
     try {
@@ -55,9 +71,28 @@ export default function SetupWizardPage() {
       {error && <div className="mb-4 max-w-3xl"><Alert>{error}</Alert></div>}
       {step === 0 && (
         <div className="grid max-w-3xl grid-cols-2 gap-3">
+          <div className="col-span-2 flex items-end gap-2">
+            <Field label="RUC / identificación fiscal" className="flex-1" hint={f.localizationCode === 'ec' ? 'Escriba el RUC y consulte: el sistema trae la razón social del SRI y sugiere el tipo de negocio.' : undefined}>
+              {(p) => <Input {...p} className="num" value={f.taxId} inputMode="numeric" onChange={(e) => { setF({ ...f, taxId: e.target.value.trim() }); setRuc(null); }}
+                onKeyDown={(e) => { if (e.key === 'Enter' && f.localizationCode === 'ec' && f.taxId.length === 13) void lookup(); }} />}
+            </Field>
+            {f.localizationCode === 'ec' && <Button variant="secondary" className="mb-[22px]" onClick={() => void lookup()} disabled={looking || f.taxId.length !== 13}><Search className="size-4" />{looking ? 'Consultando…' : 'Consultar en el SRI'}</Button>}
+          </div>
+          {ruc && (
+            <div className="pop col-span-2">
+              {!ruc.valid ? <Alert>{ruc.reason ?? 'El RUC no es válido'}</Alert> : ruc.found ? (
+                <div className="rounded-lg border border-ok/40 bg-ok-wash p-3 text-sm">
+                  <p className="mb-1 flex items-center gap-1.5 font-medium text-ok"><Check className="size-4" />Datos traídos del SRI{ruc.status ? ` · ${ruc.status.toLowerCase()}` : ''}</p>
+                  {ruc.status && !/^activ/i.test(ruc.status) && <p className="mb-1 font-medium text-warn">Atención: este RUC figura como «{ruc.status.toLowerCase()}» en el SRI. Para emitir comprobantes debe estar activo.</p>}
+                  {ruc.activity && <p className="text-ink-soft">Actividad: {ruc.activity}</p>}
+                  {ruc.obligadoContabilidad !== null && <p className="text-ink-soft">{ruc.obligadoContabilidad ? 'Obligado a llevar contabilidad' : 'No obligado a llevar contabilidad'}{ruc.rimpe ? ' · régimen RIMPE' : ''}: márquelo luego en Facturación electrónica → Firma y parámetros.</p>}
+                  {profile && <p className="mt-1 flex items-center gap-1.5 text-primary"><Sparkles className="size-3.5" />Tipo de negocio sugerido: <span className="font-medium">{profile.label}</span> (puede cambiarlo en el siguiente paso)</p>}
+                </div>
+              ) : <Alert tone="warn">{ruc.message ?? 'El SRI no devolvió datos: complete la información a mano.'}</Alert>}
+            </div>
+          )}
           <Field label="Razón social" className="col-span-2">{(p) => <Input {...p} value={f.legalName} onChange={(e) => setF({ ...f, legalName: e.target.value })} />}</Field>
-          <Field label="Nombre comercial">{(p) => <Input {...p} value={f.tradeName} onChange={(e) => setF({ ...f, tradeName: e.target.value })} />}</Field>
-          <Field label="RUC / identificación fiscal">{(p) => <Input {...p} className="num" value={f.taxId} onChange={(e) => setF({ ...f, taxId: e.target.value.trim() })} />}</Field>
+          <Field label="Nombre comercial" className="col-span-2">{(p) => <Input {...p} value={f.tradeName} onChange={(e) => setF({ ...f, tradeName: e.target.value })} />}</Field>
           <Field label="Localización (país)">{(p) => <Select {...p} value={f.localizationCode} onChange={(e) => setF({ ...f, localizationCode: e.target.value })}>
             {q.data.localizations.map((l) => <option key={l.code} value={l.code}>{l.label}</option>)}<option value="">Genérica</option></Select>}</Field>
           <Field label="Moneda">{(p) => <Select {...p} value={f.baseCurrency} onChange={(e) => setF({ ...f, baseCurrency: e.target.value })}><option value="USD">Dólar (USD)</option></Select>}</Field>

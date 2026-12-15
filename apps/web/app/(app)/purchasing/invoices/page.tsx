@@ -1,7 +1,8 @@
 'use client';
 import { HistorySection } from '@/components/audit-timeline';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Plus } from 'lucide-react';
+import { Plus, ScanLine, X } from 'lucide-react';
+import { ElectronicImportSheet, type ImportResult } from '@/components/electronic-import';
 import { useSearchParams } from 'next/navigation';
 import { Fragment, Suspense, useState } from 'react';
 import { VoidButton } from '@/components/doc-sheet';
@@ -27,7 +28,7 @@ import { cn, formatDate } from '@/lib/utils';
 
 interface Row { id: string; number: string | null; supplierNumber: string; docDate: string; dueDate: string; status: string; total: string; balance: string; paymentStatus: string; supplierName: string }
 interface Invoice { id: string; number: string | null; docKind?: 'invoice' | 'purchase_settlement'; supplierId: string; supplierName: string; branchId: string; supplierNumber: string; authorization: string | null; docDate: string; dueDate: string; status: string; subtotal: string; taxTotal: string; total: string; balance: string; paymentStatus: string; voidReason: string | null;
-  lines: Array<{ productId: string | null; description: string; uomId: string | null; qty: string; unitPrice: string; discountPct: string; taxId: string | null; receiptLineId: string | null; orderLineId: string | null; subtotal: string }>;
+  lines: Array<{ productId: string | null; description: string; uomId: string | null; qty: string; unitPrice: string; discountPct: string; taxId: string | null; receiptLineId: string | null; orderLineId: string | null; subtotal: string; supplierCode?: string | null }>;
   taxes: Array<{ code: string; base: string; amount: string }>; withholdingNumber: string | null; withholdingTotal: string;
   withholdings: Array<{ taxId: string; code: string; kind: string; rate: string; base: string; amount: string }>; payments: Array<{ number: string; docDate: string; amount: string; voided: string | null }> }
 
@@ -41,6 +42,9 @@ function InvoicesPage() {
   const params = useSearchParams();
   const [sel, setSel] = useState<string | 'new' | null>(params.get('id'));
   const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [importing, setImporting] = useState(false);
+  const [imported, setImported] = useState<ImportResult | null>(null);
+  const qc = useQueryClient();
   const view = useListView('purchasing.invoices', ['status']);
   const q = useQuery({ queryKey: ['invoices'], queryFn: () => get<Row[]>('/purchasing/invoices') });
   const now = today();
@@ -64,7 +68,19 @@ function InvoicesPage() {
   return (
     <>
       <PageHeader title="Facturas de proveedor" description="Registre las facturas recibidas. Generadas desde las recepciones, el sistema compara cantidades y precios con lo recibido (cruce de 3 vías)."
-        actions={can('purchasing.invoice.write') && <Button onClick={() => setSel('new')}><Plus className="size-4" />Registrar factura</Button>} />
+        actions={can('purchasing.invoice.write') && <span className="flex gap-2">
+          <Button variant="secondary" onClick={() => setImporting(true)}><ScanLine className="size-4" />Desde el SRI</Button>
+          <Button onClick={() => setSel('new')}><Plus className="size-4" />Registrar factura</Button>
+        </span>} />
+      {imported && (
+        <div className="pop mb-3 rounded-lg border border-ok/40 bg-ok-wash p-3 text-sm" role="status">
+          <div className="flex items-start gap-2">
+            <p className="flex-1 font-medium text-ok">Borrador creado: {imported.supplier.name}{imported.supplier.created ? ' (proveedor nuevo)' : ''} · {imported.matched} de {imported.lines} líneas emparejadas con productos.</p>
+            <button type="button" onClick={() => setImported(null)} aria-label="Cerrar" className="text-ink-faint hover:text-ink"><X className="size-4" /></button>
+          </div>
+          <ul className="mt-1 list-disc pl-5 text-ink-soft">{imported.warnings.map((w, i) => <li key={i} className={w.level === 'warn' ? 'text-warn' : ''}>{w.message}</li>)}</ul>
+        </div>
+      )}
       <ListToolbar view={view} placeholder="Número o proveedor" dates="Emisión" filters={[{ key: 'status', label: 'Estado', options: STATUS_FILTER }]} selected={picked.size}
         onClear={() => setPicked(new Set())} onExport={() => void exportToExcel('Facturas de proveedor', columns, picked.size ? rows.filter((r) => picked.has(r.id)) : rows)}>
         {view.active && <span className="num text-sm text-ink-soft">{rows.length} facturas · $ {fmtMoney(String(total))}</span>}
@@ -74,6 +90,8 @@ function InvoicesPage() {
           empty={<EmptyState title={view.active ? 'Ninguna factura coincide' : 'Sin facturas de proveedor'}>{view.active ? 'Cambie la búsqueda o quite los filtros.' : undefined}</EmptyState>} columns={columns} />
       )}
       {sel && <InvoiceSheet id={sel === 'new' ? null : sel} onClose={() => setSel(null)} onSaved={setSel} />}
+      <ElectronicImportSheet open={importing} onClose={() => setImporting(false)}
+        onCreated={(r) => { setImporting(false); setImported(r); void qc.invalidateQueries({ queryKey: ['invoices'] }); setSel(r.invoiceId); }} />
     </>
   );
 }
@@ -101,7 +119,7 @@ function InvoiceSheet({ id, onClose, onSaved }: { id: string | null; onClose(): 
   if (d && loaded !== `${d.id}:${d.status}:${d.total}`) {
     setH({ docKind: d.docKind ?? 'invoice', supplierId: d.supplierId, branchId: d.branchId, supplierNumber: d.supplierNumber, authorization: d.authorization ?? '', docDate: d.docDate, dueDate: d.dueDate });
     setLines(d.lines.map((l) => ({ productId: l.productId ?? '', label: l.description, description: l.description, uomId: l.uomId ?? '', uoms: l.uomId ? [{ uomId: l.uomId, code: '' }] : [],
-      qty: String(Number(l.qty)), unitPrice: String(Number(l.unitPrice)), discountPct: Number(l.discountPct) ? String(Number(l.discountPct)) : '', taxId: l.taxId ?? '', receiptLineId: l.receiptLineId, orderLineId: l.orderLineId })));
+      qty: String(Number(l.qty)), unitPrice: String(Number(l.unitPrice)), discountPct: Number(l.discountPct) ? String(Number(l.discountPct)) : '', taxId: l.taxId ?? '', receiptLineId: l.receiptLineId, orderLineId: l.orderLineId, supplierCode: l.supplierCode ?? null })));
     setWh(d.withholdings.map((w) => ({ taxId: w.taxId, base: '' })));
     setLoaded(`${d.id}:${d.status}:${d.total}`);
   }

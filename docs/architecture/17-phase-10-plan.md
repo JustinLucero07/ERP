@@ -1,6 +1,6 @@
 # Fase 10 — Diferenciadores, diseño y canales
 
-> **Estado:** 10a entregada, pendiente de revisión. Las demás entregas esperan su aprobación y las decisiones marcadas con **Decisión**.
+> **Estado:** 10a y 10b entregadas y aprobadas; 10c entregada, pendiente de revisión. Las demás entregas esperan su aprobación y las decisiones marcadas con **Decisión**.
 
 Origen: las 36 mejoras propuestas el 2026-12-15 (letras A–F). El usuario pidió hacerlas todas. Se agrupan en siete entregas, ordenadas de menor a mayor dependencia externa. Cada entrega se aprueba antes de pasar a la siguiente.
 

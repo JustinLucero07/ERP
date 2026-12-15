@@ -1,3 +1,4 @@
+import { DraftService } from './application/draft.service.js';
 import { fileURLToPath } from 'node:url';
 import { Module } from '@nestjs/common';
 import { CoreModule } from '@erp/core';
@@ -8,7 +9,7 @@ import { IndexManuals } from './application/index-manuals.task.js';
 import { KnowledgeService } from './application/knowledge.service.js';
 import { ToolsService } from './application/tools.service.js';
 
-const providers = [KnowledgeService, ToolsService, AssistantService, IndexManuals];
+const providers = [KnowledgeService, ToolsService, AssistantService, IndexManuals, DraftService];
 
 @Module({ imports: [CoreModule], controllers: [AssistantController], providers, exports: providers })
 export class AssistantModule {}

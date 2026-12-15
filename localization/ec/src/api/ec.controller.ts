@@ -1,7 +1,11 @@
-import { Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, StreamableFile } from '@nestjs/common';
+import { Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, StreamableFile } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { z } from 'zod';
-import { Input, ModuleCode, RequirePermission, ValidBody, ValidQuery } from '@erp/core';
+import { DbService, Input, ModuleCode, RequirePermission, TenantLevel, ValidBody, ValidQuery } from '@erp/core';
+import { DomainError } from '@erp/kernel';
+import { RucLookupService } from '../application/ruc-lookup.service.js';
+import { ReceivedDocumentsService } from '../application/incoming.service.js';
+import { type ObligationCode, TaxCalendarService } from '../application/tax-calendar.service.js';
 import { CertificatesService } from '../application/certificates.service.js';
 import { EdocumentsService } from '../application/edocuments.service.js';
 import { WaybillsService } from '../application/waybills.service.js';
@@ -36,13 +40,31 @@ const VoidBody = z.object({ reason: z.string().trim().min(3).max(300) });
 const Period = z.object({ year: z.coerce.number().int().min(2020).max(2100), month: z.coerce.number().int().min(1).max(12),
   electronicSales: z.enum(['true', 'false']).optional() });
 const Year = z.object({ year: z.coerce.number().int().min(2020).max(2100) });
+const ReceivedBody = z.object({ text: z.string().min(49).max(5_000_000) });
+const Month = z.object({ year: z.coerce.number().int().min(2020).max(2100), month: z.coerce.number().int().min(1).max(12) });
+const FiledBody = z.object({ code: z.enum(['104', '103', 'ats']), period: z.string().regex(/^\d{4}-\d{2}$/), reference: z.string().trim().max(60).nullable().optional() });
 const EmailBody = z.object({ to: z.email().optional() }).optional();
 
 @ApiTags('ec')
 @ModuleCode('loc-ec')
 @Controller('ec')
 export class EcController {
-  constructor(private readonly certs: CertificatesService, private readonly edocs: EdocumentsService, private readonly waybills: WaybillsService, private readonly filings: FilingsService) {}
+  constructor(private readonly certs: CertificatesService, private readonly edocs: EdocumentsService, private readonly waybills: WaybillsService, private readonly filings: FilingsService,
+    private readonly taxes: TaxCalendarService, private readonly received: ReceivedDocumentsService) {}
+
+  /** Phase 10c: the SRI report of received documents compared with the registered purchases. */
+  @RequirePermission('ec.filing.read') @Post('received/compare') @HttpCode(200) @Input({ body: ReceivedBody })
+  compareReceived(@ValidBody() b: z.infer<typeof ReceivedBody>) { return this.received.compare(b.text); }
+
+  // semáforo tributario (Phase 10b)
+  @RequirePermission('ec.filing.read') @Get('tax-calendar') @Input({ query: Month }) taxCalendar(@ValidQuery() q: z.infer<typeof Month>) { return this.taxes.month(q.year, q.month); }
+  @RequirePermission('ec.filing.read') @Post('tax-calendar/filed') @HttpCode(204) @Input({ body: FiledBody })
+  async filed(@ValidBody() b: z.infer<typeof FiledBody>) { await this.taxes.markFiled(b.code, b.period, b.reference ?? null); }
+  @RequirePermission('ec.filing.read') @Delete('tax-calendar/filed/:code/:period') @HttpCode(204)
+  async unfiled(@Param('code') code: string, @Param('period') period: string) {
+    if (!['104', '103', 'ats'].includes(code) || !/^\d{4}-\d{2}$/.test(period)) throw new DomainError('VALIDATION', 'Obligación o período inválido', 'validation');
+    await this.taxes.unmarkFiled(code as ObligationCode, period);
+  }
 
   // ----- anexos y declaraciones -----
   @RequirePermission('ec.filing.read') @Get('filings/ats') @Input({ query: Period })
@@ -112,5 +134,17 @@ export class EcController {
   async ride(@Param('id', ParseUUIDPipe) id: string) {
     const pdf = await this.edocs.ride(id);
     return new StreamableFile(pdf, { type: 'application/pdf', disposition: 'inline; filename="ride.pdf"', length: pdf.length });
+  }
+}
+
+/** RUC lookup for the setup wizard: used before the company exists (tenant level), by tenant administrators. */
+@ApiTags('ec')
+@Controller('ec')
+export class EcSetupController {
+  constructor(private readonly ruc: RucLookupService, private readonly db: DbService) {}
+  @TenantLevel() @Get('ruc/:ruc')
+  lookup(@Param('ruc') ruc: string) {
+    if (!this.db.ctx.isTenantAdmin) throw new DomainError('FORBIDDEN', 'Solo el administrador general crea empresas', 'forbidden');
+    return this.ruc.lookup(ruc.replace(/\D/g, '').slice(0, 13));
   }
 }

@@ -10,6 +10,8 @@ import { previewLine } from '@/lib/purchasing';
 export interface PurchaseLine {
   productId: string; label: string; description: string; uomId: string; uoms: Array<{ uomId: string; code: string }>; qty: string; unitPrice: string; discountPct: string; taxId: string;
   receiptLineId?: string | null; orderLineId?: string | null;
+  /** the supplier's own product code (electronic invoices): kept so the pairing is learned when posting */
+  supplierCode?: string | null;
 }
 export const emptyPurchaseLine = (): PurchaseLine => ({ productId: '', label: '', description: '', uomId: '', uoms: [], qty: '', unitPrice: '', discountPct: '', taxId: '' });
 
@@ -63,5 +65,5 @@ export function PurchaseLinesEditor({ lines, onChange, disabled, freeText }: { l
 
 export const toApiPurchaseLine = (l: PurchaseLine) => ({
   productId: l.productId || null, description: l.description || l.label || 'Ítem', uomId: l.uomId || null, qty: l.qty, unitPrice: l.unitPrice || '0',
-  discountPct: l.discountPct || null, taxId: l.taxId || null, receiptLineId: l.receiptLineId ?? null, orderLineId: l.orderLineId ?? null,
+  discountPct: l.discountPct || null, taxId: l.taxId || null, receiptLineId: l.receiptLineId ?? null, orderLineId: l.orderLineId ?? null, supplierCode: l.supplierCode ?? null,
 });

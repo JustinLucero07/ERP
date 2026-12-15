@@ -41,7 +41,7 @@ describe('Fase 10a — preferencias, primeros pasos, búsqueda global, sesiones 
   it('set-up checklist: steps of the enabled modules, done when the data exists, by permission', async () => {
     const steps = async (c: Client) => ((await c.get('/onboarding/checklist')).body as { items: Array<{ code: string; done: boolean }> }).items;
     const before = await steps(x.admin);
-    expect(before.map((s) => s.code)).toEqual(expect.arrayContaining(['core.brand', 'core.customer', 'ec.signature', 'inventory.product', 'sales.invoice', 'core.team']));
+    expect(before.map((s) => s.code)).toEqual(expect.arrayContaining(['core.brand', 'core.customer', 'loc-ec.signature', 'inventory.product', 'sales.invoice', 'core.team']));
     expect(before.find((s) => s.code === 'inventory.product')!.done).toBe(false);
     await x.admin.post('/inventory/products', { code: 'PRIM', name: 'Primer producto', type: 'service', baseUomId: x.uom.UND, saleTaxId: x.iva15, salePrice: '1' });
     expect((await steps(x.admin)).find((s) => s.code === 'inventory.product')!.done).toBe(true);

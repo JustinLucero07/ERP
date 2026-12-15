@@ -11,7 +11,7 @@ import { PermissionService } from '../platform/security/permission.service.js';
 
 const MAX_PREFERENCE_BYTES = 64 * 1024;
 /** Keys that depend on the active company (home layout, table views, checklist); the rest follow the user everywhere. */
-export const companyScoped = (key: string) => /^(dashboard|views|checklist)([.:].*)?$/.test(key);
+export const companyScoped = (key: string) => /^(dashboard|views|checklist|digest)([.:].*)?$/.test(key);
 
 export interface ChecklistItem { code: string; label: string; description: string | null; link: string; done: boolean }
 export interface SearchGroup { code: string; label: string; hits: SearchHit[] }

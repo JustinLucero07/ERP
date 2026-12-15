@@ -73,7 +73,11 @@ export const invoiceLine = pur.table('supplier_invoice_line', {
   id: uuid('id').primaryKey(), companyId: uuid('company_id').notNull(), invoiceId: uuid('invoice_id').notNull(), sortOrder: integer('sort_order').notNull().default(0),
   productId: uuid('product_id'), description: text('description').notNull(), uomId: uuid('uom_id'), qty: num('qty').notNull(), unitPrice: num('unit_price').notNull(),
   discountPct: num('discount_pct').notNull(), taxId: uuid('tax_id'), subtotal: num('subtotal').notNull(), taxAmount: num('tax_amount').notNull(), total: num('total').notNull(),
-  receiptLineId: uuid('receipt_line_id'), orderLineId: uuid('order_line_id'),
+  receiptLineId: uuid('receipt_line_id'), orderLineId: uuid('order_line_id'), supplierCode: text('supplier_code'),
+});
+export const supplierItemMap = pur.table('supplier_item_map', {
+  id: uuid('id').primaryKey(), companyId: uuid('company_id').notNull(), supplierId: uuid('supplier_id').notNull(), supplierCode: text('supplier_code').notNull(),
+  productId: uuid('product_id').notNull(), updatedAt: ts('updated_at').notNull().defaultNow(),
 });
 export const invoiceTax = pur.table('supplier_invoice_tax', {
   id: uuid('id').primaryKey(), companyId: uuid('company_id').notNull(), invoiceId: uuid('invoice_id').notNull(), taxId: uuid('tax_id').notNull(),

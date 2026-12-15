@@ -5,6 +5,7 @@ import { Input, ModuleCode, RequirePermission, ValidBody, ValidQuery } from '@er
 import { isDateOnly } from '@erp/kernel';
 import { BankingService } from '../application/banking.service.js';
 import { ReconciliationService } from '../application/reconciliation.service.js';
+import { CashForecastService } from '../application/cash-forecast.service.js';
 
 const date = z.string().refine(isDateOnly, 'Fecha inválida');
 const money = z.union([z.number(), z.string()]).transform(String).pipe(z.string().regex(/^-?\d{1,14}(\.\d{1,6})?$/, 'Número inválido'));
@@ -31,11 +32,20 @@ const StatementBody = z.object({
 const MatchBody = z.object({ lineId: z.uuid(), movementId: z.uuid() });
 const LineMovementBody = z.object({ kind: z.enum(['deposit', 'withdrawal', 'charge', 'interest', 'other']), counterpartAccountId: z.uuid(), description: z.string().max(300).nullable().optional() });
 
+const ForecastQuery = z.object({
+  weeks: z.coerce.number().int().min(2).max(26).default(8), delayDays: z.coerce.number().int().min(0).max(120).default(0),
+  includeOverdue: z.enum(['true', 'false']).default('false').transform((v) => v === 'true'),
+});
+
 @ApiTags('banking')
 @ModuleCode('banking')
 @Controller('banking')
 export class BankingController {
-  constructor(private readonly banking: BankingService, private readonly rec: ReconciliationService) {}
+  constructor(private readonly banking: BankingService, private readonly rec: ReconciliationService, private readonly forecast: CashForecastService) {}
+
+  /** Phase 10b: weekly cash-flow forecast (each source with its own permission). */
+  @RequirePermission('banking.account.read') @Get('cash-forecast') @Input({ query: ForecastQuery })
+  cashForecast(@ValidQuery() q: z.infer<typeof ForecastQuery>) { return this.forecast.forecast(q); }
 
   @RequirePermission('banking.account.read') @Get('accounts') accounts() { return this.banking.listAccounts(); }
   @RequirePermission('banking.account.manage') @Post('accounts') @Input({ body: AccountBody }) create(@ValidBody() b: z.infer<typeof AccountBody>) { return this.banking.saveAccount(null, b); }

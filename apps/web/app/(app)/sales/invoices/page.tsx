@@ -1,7 +1,8 @@
 'use client';
 import { HistorySection } from '@/components/audit-timeline';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Plus, Printer } from 'lucide-react';
+import { Mic, Plus, Printer } from 'lucide-react';
+import { DictationSheet } from '@/components/dictation';
 import { useTranslations } from 'next-intl';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Fragment, Suspense, useState } from 'react';
@@ -47,6 +48,8 @@ function InvoicesPage() {
   const params = useSearchParams();
   const [sel, setSel] = useState<string | null>(params.get('id'));
   const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [dictating, setDictating] = useState(false);
+  const qc = useQueryClient();
   const view = useListView('sales.invoices', ['status']);
   const q = useQuery({ queryKey: ['sales-invoices'], queryFn: () => get<Row[]>('/sales/invoices') });
   const now = today();
@@ -70,7 +73,10 @@ function InvoicesPage() {
   return (
     <>
       <PageHeader title="Facturas de venta" description="Al emitir, en una sola operación: número fiscal, salida de stock, cuenta por cobrar y comprobante electrónico al SRI."
-        actions={can('sales.invoice.write') && <Button onClick={() => setSel('new')}><Plus className="size-4" />Nueva factura</Button>} />
+        actions={can('sales.invoice.write') && <span className="flex gap-2">
+          {can('assistant.chat.use') && <Button variant="secondary" onClick={() => setDictating(true)}><Mic className="size-4" />Dictar</Button>}
+          <Button onClick={() => setSel('new')}><Plus className="size-4" />Nueva factura</Button>
+        </span>} />
       <ListToolbar view={view} placeholder="Número o cliente" dates="Emisión" filters={[{ key: 'status', label: 'Estado', options: STATUS_FILTER }]} selected={picked.size}
         onClear={() => setPicked(new Set())} onExport={() => void exportToExcel('Facturas de venta', columns, picked.size ? rows.filter((r) => picked.has(r.id)) : rows)}>
         {view.active && <span className="num text-sm text-ink-soft">{rows.length} facturas · $ {fmtMoney(String(total))}</span>}
@@ -80,6 +86,7 @@ function InvoicesPage() {
           empty={<EmptyState title={view.active ? 'Ninguna factura coincide' : 'Sin facturas de venta'}>{view.active ? 'Cambie la búsqueda o quite los filtros.' : undefined}</EmptyState>} columns={columns} />
       )}
       {sel && <InvoiceSheet id={sel === 'new' ? null : sel} onClose={() => setSel(null)} onSaved={setSel} />}
+      <DictationSheet open={dictating} onClose={() => setDictating(false)} onCreated={(id) => { setDictating(false); void qc.invalidateQueries({ queryKey: ['sales-invoices'] }); setSel(id); }} />
     </>
   );
 }

@@ -123,3 +123,16 @@ export interface PurchasingData {
   fiscalRecords(query: { from: string; to: string }): Promise<PurchaseFiscalRecord[]>;
 }
 export const PurchasingDataPortToken = definePort<PurchasingData>('purchasing.PurchasingData');
+
+/**
+ * Phase 10c: reader of the electronic invoices a supplier issued to the company (implemented by the localization:
+ * in Ecuador it downloads the authorized XML from the SRI by its access key, or reads the XML file).
+ */
+export interface IncomingPurchaseLine { code: string | null; auxCode: string | null; description: string; qty: number; unitPrice: number; discount: number; subtotal: number; vatRate: number | null }
+export interface IncomingPurchaseDocument {
+  accessKey: string; authorization: string | null;
+  supplier: { idNumber: string; legalName: string; tradeName: string | null; address: string | null };
+  buyerId: string | null; number: string; issueDate: string; subtotal: number; tax: number; total: number; lines: IncomingPurchaseLine[];
+}
+export interface IncomingPurchaseReader { read(input: { accessKey?: string | null; xml?: string | null }): Promise<IncomingPurchaseDocument> }
+export const IncomingPurchaseReaderPortToken = definePort<IncomingPurchaseReader>('purchasing.IncomingPurchaseReader');

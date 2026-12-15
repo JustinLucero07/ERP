@@ -20,6 +20,25 @@ Flujo completo (cada paso es opcional según el tamaño de la empresa):
 5. **Pagos → Nuevo:** proveedor, cuenta bancaria o caja, facturas que se cancelan (total o parcial). Contabiliza el pago y lo
    registra en **Bancos**.
 
+## Registrar una compra desde el comprobante electrónico
+
+**Compras → Facturas de proveedor → Desde el SRI** evita digitar la factura:
+
+1. **Clave de acceso:** escriba los 49 dígitos que están bajo el código de barras del RIDE, o pulse **Escanear** y apunte
+   la cámara al código de barras (Chrome o Edge, en computadora o celular). El sistema descarga del SRI la factura
+   autorizada; no necesita la clave de SRI en Línea.
+   **Archivo XML:** o suba el XML que el proveedor le envió por correo.
+2. Revise la vista previa (proveedor, número, fecha, productos y total) y pulse **Crear borrador**.
+3. El sistema crea el proveedor si no existe, empareja cada línea con su producto (por el código del proveedor
+   recordado, por su código o por el código de barras) y toma el IVA por su tarifa. Lo que no pudo emparejar queda
+   como línea de texto.
+4. Abra el borrador, asigne los productos que falten, agregue la **retención** y contabilice. Al contabilizar, el sistema
+   **recuerda** qué producto suyo corresponde a cada código del proveedor: la próxima factura llega emparejada.
+
+Avisos: si la factura no está emitida al RUC de la empresa, si el proveedor está registrado con otro nombre, si el
+total calculado no coincide con el del comprobante o si ya estaba registrada (con un enlace a la existente). Un
+comprobante «no autorizado» por el SRI no se registra.
+
 ## Cuentas por pagar
 
 **Compras → Cuentas por pagar:** saldo por proveedor y antigüedad (por vencer, 1–30, 31–60, 61–90, +90 días), con el detalle de

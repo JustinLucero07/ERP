@@ -9,6 +9,8 @@ export interface ReceptionResult { estado: 'RECIBIDA' | 'DEVUELTA'; mensajes: Sr
 export interface AuthorizationResult {
   estado: 'AUTORIZADO' | 'NO AUTORIZADO' | 'EN PROCESO' | 'NO ENCONTRADO';
   numeroAutorizacion?: string; fechaAutorizacion?: string; ambiente?: string; mensajes: SriMessageOut[];
+  /** the authorized document itself (XML text), used to register received invoices */
+  comprobante?: string;
 }
 
 /** Network or protocol failure: the operation can be retried later (the document state is not known to be wrong). */
@@ -57,7 +59,7 @@ export class SriClient {
     const estado = text(auth, 'estado') as AuthorizationResult['estado'] | undefined;
     return {
       estado: estado ?? 'EN PROCESO', numeroAutorizacion: text(auth, 'numeroAutorizacion'), fechaAutorizacion: text(auth, 'fechaAutorizacion'),
-      ambiente: text(auth, 'ambiente'), mensajes: messages(auth),
+      ambiente: text(auth, 'ambiente'), mensajes: messages(auth), comprobante: auth.getElementsByTagName('comprobante')[0]?.textContent?.trim() || undefined,
     };
   }
 

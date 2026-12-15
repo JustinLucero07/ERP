@@ -46,6 +46,14 @@ export class FilingsService {
     }
   }
 
+  /** Supplier invoices of the month posted without any withholding ("número · proveedor"), for the tax calendar alerts. */
+  async purchasesWithoutWithholding(year: number, month: number): Promise<string[]> {
+    const { from, to } = monthRange(year, month);
+    return (await this.purchases(from, to))
+      .filter((r) => r.status === 'posted' && r.docKind === 'invoice' && !r.withholdings.length && Number(r.subtotal) > 0)
+      .map((r) => `${r.number} de ${r.supplier.legalName}`);
+  }
+
   /** The company's own sales documents (factura, NC, ND) of the period that exist for the SRI (voided before sending excluded). */
   private async salesDocs(from: string, to: string) {
     const rows = await this.db.q.select().from(edocument).where(and(eq(edocument.companyId, this.db.companyId),

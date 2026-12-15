@@ -5,6 +5,8 @@ import { AuthService } from './auth/auth.service.js';
 import { ExperienceController } from './experience/experience.controller.js';
 import { ExperienceService } from './experience/experience.service.js';
 import { BrandStep, FirstCustomerStep, PartySearch, TeamStep } from './experience/core-steps.js';
+import { DigestService, DigestTask } from './experience/digest.service.js';
+import { InsightsService } from './experience/insights.service.js';
 import { FinanceController } from './finance/finance.controller.js';
 import { FinanceService } from './finance/finance.service.js';
 import { HealthController } from './health/health.controller.js';
@@ -59,6 +61,8 @@ const services = [
   WebhooksService, WebhookFanoutHandler, ApiKeysService, EventsAdminService,
   // experience (Phase 10a)
   ExperienceService, TeamStep, BrandStep, FirstCustomerStep, PartySearch,
+  // business intelligence (Phase 10b)
+  InsightsService, DigestService, DigestTask,
 ];
 
 @Module({

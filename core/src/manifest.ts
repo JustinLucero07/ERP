@@ -5,6 +5,7 @@ import { CoreModule } from './core.module.js';
 import { CoreCompanySettingsSchema } from './organization/company-settings.js';
 import { GenericTaxIdValidator } from './parties/generic-tax-id.validator.js';
 import { BrandStep, FirstCustomerStep, PartySearch, TeamStep } from './experience/core-steps.js';
+import { DigestTask } from './experience/digest.service.js';
 import { WebhookFanoutHandler } from './integrations/webhooks.service.js';
 import { CoreSampleData, CustomersImporter, PARTY_COLUMNS, SuppliersImporter } from './onboarding/core-import.js';
 
@@ -54,6 +55,7 @@ export const coreManifest = defineModule({
     { code: 'core.team', label: 'Invite a su equipo', description: 'Cree usuarios con el rol que corresponde a cada persona.', link: '/settings/users', permission: 'core.user.write', order: 80, check: TeamStep },
   ],
   search: [{ code: 'core.parties', label: 'Terceros', permission: 'core.party.read', provider: PartySearch }],
+  scheduled: [{ code: 'core.digest', everySeconds: 600, handler: DigestTask }],
   permissions: [
     'core.company.read', 'core.company.write', 'core.module.manage',
     'core.branch.read', 'core.branch.write', 'core.warehouse.read', 'core.warehouse.write',

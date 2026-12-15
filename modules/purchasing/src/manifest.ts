@@ -1,4 +1,5 @@
 import { fileURLToPath } from 'node:url';
+import { ElectronicImportService } from './application/electronic-import.service.js';
 import { Module } from '@nestjs/common';
 import { CoreModule } from '@erp/core';
 import { defineModule } from '@erp/module-sdk';
@@ -9,12 +10,13 @@ import { PayablesService } from './application/payables.service.js';
 import { ReceiptsService } from './application/receipts.service.js';
 import { PurchasingCompanyCreated, PurchasingModuleEnabled, PurchasingSetup, SupplierProfiles } from './application/setup.handlers.js';
 import { PayablesDueWidget, PURCHASING_DATASETS } from './insights.js';
+import { PayablesCashflow } from './cashflow.js';
 import { FirstPurchaseStep, SupplierInvoiceSearch } from './experience.js';
 
 import { PurchasingDataService } from './application/purchasing-data.service.js';
 import { PurchasingDataPortToken } from './contracts/index.js';
 
-const providers = [FirstPurchaseStep, SupplierInvoiceSearch, PayablesDueWidget, PurchasingDataService, PurchasingCommon, OrdersService, ReceiptsService, PayablesService, PurchasingSetup, PurchasingCompanyCreated, PurchasingModuleEnabled, SupplierProfiles];
+const providers = [ElectronicImportService, PayablesCashflow, FirstPurchaseStep, SupplierInvoiceSearch, PayablesDueWidget, PurchasingDataService, PurchasingCommon, OrdersService, ReceiptsService, PayablesService, PurchasingSetup, PurchasingCompanyCreated, PurchasingModuleEnabled, SupplierProfiles];
 
 @Module({ imports: [CoreModule], controllers: [PurchasingController], providers, exports: providers })
 export class PurchasingModule {}
@@ -50,6 +52,7 @@ export const purchasingManifest = defineModule({
   },
   checklist: [{ code: 'purchasing.invoice', label: 'Registre su primera compra', link: '/purchasing/invoices?id=new', permission: 'purchasing.invoice.write', order: 70, check: FirstPurchaseStep }],
   search: [{ code: 'purchasing.invoices', label: 'Facturas de proveedor', permission: 'purchasing.invoice.read', provider: SupplierInvoiceSearch }],
+  cashflows: [{ code: 'purchasing.payables', label: 'Pagos a proveedores', permission: 'purchasing.payable.read', source: PayablesCashflow }],
   permissions: [
     'purchasing.request.read', 'purchasing.request.write', 'purchasing.request.approve',
     'purchasing.order.read', 'purchasing.order.write', 'purchasing.order.approve',

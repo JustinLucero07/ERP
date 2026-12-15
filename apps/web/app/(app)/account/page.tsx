@@ -1,13 +1,13 @@
 'use client';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Download, Laptop, LogOut, Monitor, Moon, ShieldCheck, Smartphone, Sun } from 'lucide-react';
+import { Download, Laptop, LogOut, Mail, Monitor, Moon, ShieldCheck, Smartphone, Sun } from 'lucide-react';
 import qrcode from 'qrcode-generator';
 import { useEffect, useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
-import { Field, Input } from '@/components/ui/field';
+import { Checkbox, Field, Input, Select } from '@/components/ui/field';
 import { Alert, Badge, PageHeader, Section, Spinner } from '@/components/ui/misc';
 import { useToast } from '@/components/ui/toast';
-import { del, get, patch, post } from '@/lib/api';
+import { del, get, patch, post, put } from '@/lib/api';
 import { useInstallApp } from '@/lib/pwa';
 import { useSession } from '@/lib/session';
 import { type ThemeChoice, useTheme } from '@/lib/theme';
@@ -25,6 +25,7 @@ export default function AccountPage() {
       <div className="stagger flex max-w-3xl flex-col gap-4">
         <Profile />
         <Appearance />
+        <DailyDigest />
         <TwoStep />
         <Sessions />
         <Password />
@@ -85,6 +86,42 @@ function ThemeThumb({ kind }: { kind: ThemeChoice }) {
     </div>
   );
   return <div className="flex h-20 overflow-hidden rounded-md border border-line">{kind === 'system' ? <>{pane(false)}{pane(true)}</> : pane(kind === 'dark')}</div>;
+}
+
+interface Digest { enabled: boolean; hour: number; lastSent?: string | null }
+
+/** Morning e-mail with the user's indicators and alerts of the active company, at the hour they choose. */
+function DailyDigest() {
+  const { me } = useSession();
+  const qc = useQueryClient();
+  const toast = useToast();
+  const q = useQuery({ queryKey: ['pref', 'digest', me.activeCompany?.id], queryFn: () => get<{ value: Digest | null }>('/me/preferences/digest'), enabled: !!me.activeCompany });
+  const [sending, setSending] = useState(false);
+  if (!me.activeCompany) return null;
+  const d: Digest = { enabled: false, hour: 7, ...(q.data?.value ?? {}) };
+  const save = async (next: Digest) => {
+    qc.setQueryData(['pref', 'digest', me.activeCompany?.id], { value: next });
+    await put('/me/preferences/digest', { value: { enabled: next.enabled, hour: next.hour, lastSent: next.lastSent ?? null } });
+    toast(next.enabled ? `Recibirá el resumen cada día a las ${next.hour}:00` : 'Resumen diario desactivado');
+  };
+  const test = async () => {
+    setSending(true);
+    try { const r = await post<{ to: string }>('/me/digest/test'); toast(`Resumen enviado a ${r.to}`); } catch { toast('No se pudo enviar: revise la configuración del correo del servidor'); } finally { setSending(false); }
+  };
+  return (
+    <Section title="Resumen diario" actions={<Button size="sm" variant="ghost" onClick={() => void test()} disabled={sending}><Mail className="size-4" />Enviarme uno ahora</Button>}>
+      <p className="mb-3 text-ink-soft">Cada mañana, un correo con sus indicadores de <span className="font-medium text-ink">{me.activeCompany.tradeName ?? me.activeCompany.legalName}</span> (ventas de ayer, cobros y pagos que vencen, productos por agotarse) y las alertas del día. Incluye solo lo que su rol puede ver.</p>
+      <div className="flex flex-wrap items-center gap-4">
+        <Checkbox label="Recibir el resumen diario" checked={d.enabled} onChange={(v) => void save({ ...d, enabled: v })} />
+        <label className="flex items-center gap-2 text-sm text-ink-soft">
+          a las
+          <Select aria-label="Hora del resumen" className="w-24" value={d.hour} disabled={!d.enabled} onChange={(e) => void save({ ...d, hour: Number(e.target.value) })}>
+            {[5, 6, 7, 8, 9, 10, 11, 12].map((h) => <option key={h} value={h}>{h}:00</option>)}
+          </Select>
+        </label>
+      </div>
+    </Section>
+  );
 }
 
 function TwoStep() {

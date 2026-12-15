@@ -1,4 +1,5 @@
 import { fileURLToPath } from 'node:url';
+import { CashForecastService } from './application/cash-forecast.service.js';
 import { Module } from '@nestjs/common';
 import { CoreModule } from '@erp/core';
 import { defineModule } from '@erp/module-sdk';
@@ -9,7 +10,7 @@ import { ReconciliationService } from './application/reconciliation.service.js';
 import { CashBalancesWidget } from './insights.js';
 import { BankAccountStep } from './experience.js';
 
-const providers = [BankAccountStep, CashBalancesWidget, BankingService, ReconciliationService, BankingCompanyCreated, BankingModuleEnabled, BankSupplierPayment, BankCollection, BankSupplierPaymentVoided, BankCollectionVoided, BankPayrollPayment];
+const providers = [CashForecastService, BankAccountStep, CashBalancesWidget, BankingService, ReconciliationService, BankingCompanyCreated, BankingModuleEnabled, BankSupplierPayment, BankCollection, BankSupplierPaymentVoided, BankCollectionVoided, BankPayrollPayment];
 
 @Module({ imports: [CoreModule], controllers: [BankingController], providers, exports: providers })
 export class BankingModule {}
@@ -42,6 +43,7 @@ export const bankingManifest = defineModule({
     id: 'banking', label: 'menu.banking', icon: 'banking', children: [
       { id: 'banking.accounts', label: 'menu.bankAccounts', route: '/banking/accounts', permission: 'banking.account.read' },
       { id: 'banking.movements', label: 'menu.bankMovements', route: '/banking/movements', permission: 'banking.account.read' },
+      { id: 'banking.cashflow', label: 'menu.cashFlow', route: '/banking/cash-flow', permission: 'banking.account.read' },
       { id: 'banking.reconciliation', label: 'menu.reconciliation', route: '/banking/reconciliation', permission: 'banking.account.read' },
     ],
   }],

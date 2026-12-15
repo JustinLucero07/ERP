@@ -1,4 +1,5 @@
 import { Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, Res } from '@nestjs/common';
+import { DraftService } from '../application/draft.service.js';
 import { ApiTags } from '@nestjs/swagger';
 import { z } from 'zod';
 import { Input, LongRunning, ModuleCode, ReqContext, RequirePermission, type RequestContext, ValidBody } from '@erp/core';
@@ -12,13 +13,18 @@ interface Response {
 }
 
 const ChatBody = z.object({ conversationId: z.uuid().nullable().optional(), message: z.string().trim().min(1).max(2000) });
+const DraftBody = z.object({ text: z.string().trim().min(3).max(1000), kind: z.enum(['invoice', 'quotation']).default('invoice') });
 const NoteBody = z.object({ title: z.string().trim().min(2).max(200), content: z.string().trim().min(5).max(20_000), isActive: z.boolean().optional() });
 
 @ApiTags('assistant')
 @ModuleCode('assistant')
 @Controller('assistant')
 export class AssistantController {
-  constructor(private readonly svc: AssistantService, private readonly knowledge: KnowledgeService) {}
+  constructor(private readonly svc: AssistantService, private readonly knowledge: KnowledgeService, private readonly drafts: DraftService) {}
+
+  /** Phase 10c: a dictated sentence → a proposal of sales document (nothing is created). */
+  @RequirePermission('assistant.chat.use') @LongRunning() @Post('draft') @HttpCode(200) @Input({ body: DraftBody })
+  draft(@ValidBody() b: z.infer<typeof DraftBody>, @ReqContext() ctx: RequestContext) { return this.drafts.propose(ctx, b.text, b.kind); }
 
   @RequirePermission('assistant.chat.use') @Get('status') status() { return this.svc.status(); }
   @RequirePermission('assistant.chat.use') @Get('conversations') conversations() { return this.svc.listConversations(); }

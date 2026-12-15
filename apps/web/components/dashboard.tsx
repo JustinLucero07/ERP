@@ -1,12 +1,12 @@
 'use client';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowDown, ArrowUp, Check, CheckCircle2, Circle, EyeOff, GripVertical, LayoutGrid, Plus, RefreshCw, RotateCcw, X } from 'lucide-react';
+import { AlertTriangle, ArrowDown, ArrowUp, Check, CheckCircle2, Circle, EyeOff, GripVertical, Info, LayoutGrid, OctagonAlert, Plus, RefreshCw, RotateCcw, X } from 'lucide-react';
 import Link from 'next/link';
 import { useState } from 'react';
 import { BarChart, formatValue, Kpi } from '@/components/charts';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/misc';
-import { get, put } from '@/lib/api';
+import { get, post, put } from '@/lib/api';
 import { fmtMoney, fmtQty } from '@/lib/format';
 import { cn } from '@/lib/utils';
 
@@ -50,6 +50,58 @@ function Body({ w, size }: { w: Widget; size: Size }) {
         return <li key={i}>{it.link ? <Link href={it.link} className="flex justify-between gap-3 py-1.5 hover:text-primary">{content}</Link> : <div className="flex justify-between gap-3 py-1.5">{content}</div>}</li>;
       })}
     </ul>
+  );
+}
+
+interface Insight { rule: string; ruleLabel: string; key: string; severity: 'info' | 'warn' | 'danger'; title: string; body?: string | null; link?: string | null }
+const SEVERITY = {
+  danger: { icon: OctagonAlert, color: 'text-danger', wash: 'bg-danger-wash' },
+  warn: { icon: AlertTriangle, color: 'text-warn', wash: 'bg-warn-wash' },
+  info: { icon: Info, color: 'text-primary', wash: 'bg-primary-wash' },
+} as const;
+
+/** "Atención": what the modules' rules found in the data (selling below cost, running out, late payers…). */
+function Insights() {
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ['insights'], queryFn: () => get<Insight[]>('/insights'), staleTime: 120_000 });
+  const [all, setAll] = useState(false);
+  if (!q.data?.length) return null;
+  const dismiss = async (i: Insight) => {
+    qc.setQueryData<Insight[]>(['insights'], (l) => (l ?? []).filter((x) => !(x.rule === i.rule && x.key === i.key)));
+    await post('/insights/dismiss', { rule: i.rule, key: i.key });
+  };
+  const shown = all ? q.data : q.data.slice(0, 4);
+  return (
+    <section className="page-enter mb-4 rounded-lg border border-line bg-surface p-4" aria-labelledby="insights-title">
+      <header className="mb-3 flex items-center gap-2">
+        <AlertTriangle className="size-4 text-warn" />
+        <h2 id="insights-title" className="text-base font-semibold">Atención</h2>
+        <span className="num rounded-full bg-paper px-2 text-sm text-ink-soft">{q.data.length}</span>
+      </header>
+      <ul className="grid grid-cols-1 gap-2 lg:grid-cols-2">
+        {shown.map((i) => {
+          const s = SEVERITY[i.severity];
+          const Icon = s.icon;
+          const body = (
+            <>
+              <Icon className={cn('mt-0.5 size-4 shrink-0', s.color)} />
+              <span className="min-w-0 flex-1">
+                <span className="block font-medium">{i.title}</span>
+                {i.body && <span className="block text-sm text-ink-soft">{i.body}</span>}
+              </span>
+            </>
+          );
+          return (
+            <li key={`${i.rule}|${i.key}`} className={cn('group relative flex items-start gap-2.5 rounded-md p-3 pr-9', s.wash)}>
+              {i.link ? <Link href={i.link} className="flex flex-1 items-start gap-2.5 hover:underline">{body}</Link> : body}
+              <button type="button" onClick={() => void dismiss(i)} aria-label={`Descartar: ${i.title}`} title="Descartar"
+                className="absolute top-2 right-2 rounded p-1 text-ink-faint opacity-60 hover:bg-surface hover:text-ink group-hover:opacity-100 focus:opacity-100"><X className="size-3.5" /></button>
+            </li>
+          );
+        })}
+      </ul>
+      {q.data.length > 4 && <button type="button" className="mt-2 text-sm text-primary hover:underline" onClick={() => setAll((v) => !v)}>{all ? 'Ver menos' : `Ver las ${q.data.length}`}</button>}
+    </section>
   );
 }
 
@@ -104,9 +156,9 @@ export function Dashboard() {
     qc.setQueryData(['pref', 'dashboard'], { value: next });
     await (next ? put('/me/preferences/dashboard', { value: next }) : put('/me/preferences/dashboard', { value: null }));
   };
-  if (q.isLoading || pref.isLoading) return <><SetupChecklist /><Spinner /></>;
+  if (q.isLoading || pref.isLoading) return <><SetupChecklist /><Insights /><Spinner /></>;
   const all = q.data ?? [];
-  if (!all.length) return <><SetupChecklist /><p className="text-ink-soft">No hay indicadores para sus permisos y módulos activos.</p></>;
+  if (!all.length) return <><SetupChecklist /><Insights /><p className="text-ink-soft">No hay indicadores para sus permisos y módulos activos.</p></>;
   const rank = (code: string) => { const i = layout.order.indexOf(code); return i < 0 ? 1000 + all.findIndex((w) => w.code === code) : i; };
   const ordered = [...all].sort((a, b) => rank(a.code) - rank(b.code));
   const visible = ordered.filter((w) => !layout.hidden.includes(w.code));
@@ -129,7 +181,7 @@ export function Dashboard() {
   };
   return (
     <>
-      <SetupChecklist />
+      <SetupChecklist /><Insights />
       <div className="mb-2 flex items-center justify-end gap-3">
         {editing ? (
           <>

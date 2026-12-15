@@ -1,4 +1,5 @@
 import { Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Put } from '@nestjs/common';
+import { ElectronicImportService } from '../application/electronic-import.service.js';
 import { ApiTags } from '@nestjs/swagger';
 import { z } from 'zod';
 import { Input, ModuleCode, RequirePermission, ValidBody, ValidQuery } from '@erp/core';
@@ -48,9 +49,13 @@ const InvoiceBody = z.object({
   lines: z.array(z.object({
     productId: z.uuid().nullable().optional(), description: z.string().trim().min(1).max(500), uomId: z.uuid().nullable().optional(), qty, unitPrice: price,
     discountPct: pct, taxId: z.uuid().nullable().optional(), receiptLineId: z.uuid().nullable().optional(), orderLineId: z.uuid().nullable().optional(),
+    supplierCode: z.string().trim().max(60).nullable().optional(),
   })).min(1).max(500),
   withholdings: z.array(z.object({ taxId: z.uuid(), base: price.nullable().optional() })).max(10).optional(),
 });
+const ElectronicBody = z.object({
+  accessKey: z.string().max(80).nullable().optional(), xml: z.string().max(2_000_000).nullable().optional(), branchId: z.uuid().nullable().optional(),
+}).refine((b) => Boolean(b.accessKey?.trim() || b.xml?.trim()), 'Indique la clave de acceso o el XML del comprobante');
 const FromReceiptsBody = z.object({ receiptIds: z.array(z.uuid()).min(1), supplierNumber: z.string().trim().min(1).max(40), docDate: date, authorization: z.string().max(60).nullable().optional() });
 const InvoicesQuery = z.object({ status: z.string().optional(), supplierId: z.uuid().optional(), open: z.enum(['true', 'false']).transform((v) => v === 'true').optional() });
 const allocations = z.array(z.object({ invoiceId: z.uuid(), amount: money })).max(200);
@@ -65,7 +70,13 @@ const ProfileBody = z.object({ paymentTermsDays: z.number().int().min(0).max(365
 @ModuleCode('purchasing')
 @Controller('purchasing')
 export class PurchasingController {
-  constructor(private readonly orders: OrdersService, private readonly receipts: ReceiptsService, private readonly payables: PayablesService, private readonly profiles: SupplierProfiles) {}
+  constructor(private readonly orders: OrdersService, private readonly receipts: ReceiptsService, private readonly payables: PayablesService, private readonly profiles: SupplierProfiles, private readonly electronic: ElectronicImportService) {}
+
+  // Phase 10c: purchase from the supplier's electronic invoice (access key or XML)
+  @RequirePermission('purchasing.invoice.write') @Post('electronic/preview') @HttpCode(200) @Input({ body: ElectronicBody })
+  previewElectronic(@ValidBody() b: z.infer<typeof ElectronicBody>) { return this.electronic.read(b); }
+  @RequirePermission('purchasing.invoice.write') @Post('invoices/from-electronic') @Input({ body: ElectronicBody })
+  fromElectronic(@ValidBody() b: z.infer<typeof ElectronicBody>) { return this.electronic.fromElectronic(b); }
 
   // suppliers
   @RequirePermission('purchasing.order.read') @Get('suppliers/:partyId') profile(@Param('partyId', ParseUUIDPipe) id: string) { return this.profiles.get(id); }

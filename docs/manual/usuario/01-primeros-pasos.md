@@ -39,12 +39,15 @@ Pulse su nombre, abajo a la izquierda.
 | **Verificación en dos pasos** | **Configurar** → escanee el código QR con Google Authenticator, Microsoft Authenticator u otra; escriba el código de 6 dígitos y **Activar**. Para desactivarla pide el código y su contraseña. |
 | **Sesiones abiertas** | Los equipos donde tiene sesión. **Cerrar** una, o **Cerrar todas las demás** si perdió un equipo o sospecha de un acceso. Cuando alguien ingresa desde un tipo de equipo nuevo, le llega un correo y una notificación. |
 | **Contraseña** | Cambiarla (mínimo 8 caracteres, con letras y números). |
+| **Resumen diario** | Un correo cada mañana, a la hora que elija, con sus indicadores de la empresa activa y las alertas del día. Solo incluye lo que su rol puede ver. **Enviarme uno ahora** sirve para probarlo. Se configura por empresa. |
 
 ## Crear una empresa con el asistente
 
 **Configuración → Nueva empresa (asistente)** (el administrador general también lo ve en **Inicio** cuando aún no hay empresas).
 
-1. **Datos:** razón social, RUC, nombre comercial, dirección, moneda y zona horaria.
+1. **Datos:** escriba el **RUC** y pulse **Consultar en el SRI**: el sistema trae la razón social, el nombre comercial, la
+   actividad económica y el estado del RUC, y sugiere el tipo de negocio. Si el SRI no responde, complete los datos a
+   mano. Revise que el RUC figure como activo: uno pasivo no puede emitir comprobantes.
 2. **Tipo de negocio:** elija el perfil más parecido (servicios, comercio, fábrica, fumigadora, óptica, inmobiliaria…). El perfil
    preselecciona los módulos y crea roles, documentos y parámetros típicos del giro.
 3. **Módulos:** ajuste la selección. Se pueden activar más módulos después en **Configuración → Módulos**.

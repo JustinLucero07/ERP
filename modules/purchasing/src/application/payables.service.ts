@@ -4,7 +4,7 @@ import { coreTables, EntityHooks, EntityRegistry, EventBus } from '@erp/core';
 import { dec, DomainError, newId, notFound } from '@erp/kernel';
 import { PURCHASING_ENTITIES, PurchaseSettlementIssued, SupplierInvoicePosted, SupplierInvoiceVoided, SupplierPaymentPosted, SupplierPaymentVoided, WithholdingIssued } from '../contracts/index.js';
 import { AGING_BUCKETS, agingBucket, paymentStatus, threeWayMatch, validateAllocations } from '../domain/payables.js';
-import { allocation, invoice, invoiceLine, invoiceTax, invoiceWithholding, orderLine, payment, receiptLine } from '../infrastructure/schema.js';
+import { allocation, invoice, invoiceLine, invoiceTax, invoiceWithholding, orderLine, payment, receiptLine, supplierItemMap } from '../infrastructure/schema.js';
 import { PurchasingCommon } from './common.service.js';
 
 export interface InvoiceInput {
@@ -21,7 +21,7 @@ export interface InvoiceInput {
   orderId?: string | null;
   notes?: string | null;
   custom?: Record<string, unknown>;
-  lines: Array<{ productId?: string | null; description: string; uomId?: string | null; qty: string; unitPrice: string; discountPct?: string | null; taxId?: string | null; receiptLineId?: string | null; orderLineId?: string | null }>;
+  lines: Array<{ productId?: string | null; description: string; uomId?: string | null; qty: string; unitPrice: string; discountPct?: string | null; taxId?: string | null; receiptLineId?: string | null; orderLineId?: string | null; supplierCode?: string | null }>;
   /** withholding taxes applied by the buyer; base defaults to the subtotal (income) or the VAT amount (VAT withholding) */
   withholdings?: Array<{ taxId: string; base?: string | null }>;
 }
@@ -158,6 +158,7 @@ export class PayablesService implements OnModuleInit {
       id: newId(), companyId: this.db.companyId, invoiceId: docId, sortOrder: i, productId: l.productId ?? null, description: l.description, uomId: l.uomId ?? null,
       qty: l.qty, unitPrice: l.unitPrice, discountPct: l.discountPct ?? '0', taxId: l.taxId ?? null, subtotal: priced.lines[i]!.subtotal,
       taxAmount: priced.lines[i]!.taxTotal, total: priced.lines[i]!.total, receiptLineId: l.receiptLineId ?? null, orderLineId: l.orderLineId ?? null,
+      supplierCode: l.supplierCode ?? null,
     })));
     if (priced.totals.taxes.length) {
       await this.db.q.insert(invoiceTax).values(priced.totals.taxes.map((t) => ({ id: newId(), companyId: this.db.companyId, invoiceId: docId, taxId: t.taxId, code: t.code, rate: t.rate, base: t.base, amount: t.amount })));
@@ -195,6 +196,11 @@ export class PayablesService implements OnModuleInit {
       const netUnit = dec(l.subtotal).dividedBy(l.qty).times(inv.exchangeRate);
       return { description: l.description, invoicedQty: l.qty, unitPrice: netUnit, receivedQty: rl.qty, alreadyInvoicedQty: rl.qtyInvoiced, receiptUnitCost: rl.unitCost };
     }));
+    // remember "supplier code → product" for the next invoices of this supplier (from electronic invoices)
+    for (const l of inv.lines.filter((x) => x.productId && x.supplierCode)) {
+      await this.db.q.insert(supplierItemMap).values({ id: newId(), companyId: this.db.companyId, supplierId: inv.supplierId, supplierCode: l.supplierCode!, productId: l.productId! })
+        .onConflictDoUpdate({ target: [supplierItemMap.companyId, supplierItemMap.supplierId, supplierItemMap.supplierCode], set: { productId: l.productId!, updatedAt: new Date().toISOString() } });
+    }
     for (const l of linked) {
       await this.db.q.update(receiptLine).set({ qtyInvoiced: sql`${receiptLine.qtyInvoiced} + ${l.qty}` }).where(eq(receiptLine.id, l.receiptLineId!));
     }
