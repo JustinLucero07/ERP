@@ -18,6 +18,12 @@ export const ACCOUNTING_DATASETS: DatasetDef[] = [{
     { key: 'net', label: 'Saldo (debe − haber)', type: 'money', aggregate: 'sum' }, { key: 'party', label: 'Tercero', type: 'text' }, { key: 'costCenter', label: 'Centro de costo', type: 'text' },
     { key: 'document', label: 'Documento de origen', type: 'text' },
   ],
+  assistant: {
+    topic: 'contabilidad', description: 'Movimientos contables por cuenta, tipo de cuenta (ingresos, gastos, activos…), tercero o mes.',
+    measures: [{ field: 'debit', label: 'Debe' }, { field: 'credit', label: 'Haber' }, { field: 'net', label: 'Saldo (debe − haber)' }], documents: { field: 'entry', label: 'asientos' },
+    groups: { cuenta: 'account', tipo_de_cuenta: 'accountType', tercero: 'party', centro_de_costo: 'costCenter', mes: 'date' },
+    search: ['account', 'accountCode', 'accountType', 'party', 'description', 'document'],
+  },
 }];
 
 @Injectable()

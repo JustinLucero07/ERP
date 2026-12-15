@@ -7,8 +7,9 @@ import { BankingService } from './application/banking.service.js';
 import { BankCollection, BankCollectionVoided, BankPayrollPayment, BankingCompanyCreated, BankingModuleEnabled, BankSupplierPayment, BankSupplierPaymentVoided } from './application/handlers.js';
 import { ReconciliationService } from './application/reconciliation.service.js';
 import { CashBalancesWidget } from './insights.js';
+import { BankAccountStep } from './experience.js';
 
-const providers = [CashBalancesWidget, BankingService, ReconciliationService, BankingCompanyCreated, BankingModuleEnabled, BankSupplierPayment, BankCollection, BankSupplierPaymentVoided, BankCollectionVoided, BankPayrollPayment];
+const providers = [BankAccountStep, CashBalancesWidget, BankingService, ReconciliationService, BankingCompanyCreated, BankingModuleEnabled, BankSupplierPayment, BankCollection, BankSupplierPaymentVoided, BankCollectionVoided, BankPayrollPayment];
 
 @Module({ imports: [CoreModule], controllers: [BankingController], providers, exports: providers })
 export class BankingModule {}
@@ -35,6 +36,7 @@ export const bankingManifest = defineModule({
       { event: 'payroll.payment.posted', handler: BankPayrollPayment, mode: 'sync' },
     ],
   },
+  checklist: [{ code: 'banking.account', label: 'Registre su cuenta bancaria', description: 'Para registrar cobros, pagos y conciliar.', link: '/banking/accounts', permission: 'banking.account.manage', order: 50, check: BankAccountStep }],
   permissions: ['banking.account.read', 'banking.account.manage', 'banking.movement.write', 'banking.statement.reconcile'],
   menus: [{
     id: 'banking', label: 'menu.banking', icon: 'banking', children: [

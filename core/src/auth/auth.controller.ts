@@ -1,4 +1,4 @@
-import { Controller, Get, HttpCode, Inject, Post, Req, Res } from '@nestjs/common';
+import { Controller, Delete, Get, HttpCode, Inject, Param, ParseUUIDPipe, Patch, Post, Req, Res } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { z } from 'zod';
 import { Input, Public, TenantLevel, ValidBody } from '../platform/http/decorators.js';
@@ -23,6 +23,7 @@ const SwitchBody = z.object({ companyId: z.uuid() });
 const CodeBody = z.object({ code: z.string().regex(/^\d{6}$/) });
 const DisableMfaBody = z.object({ code: z.string().regex(/^\d{6}$/), password: z.string().min(1) });
 const ChangePasswordBody = z.object({ currentPassword: z.string().min(1), newPassword: PasswordSchema });
+const ProfileBody = z.object({ fullName: z.string().trim().min(3).max(120) });
 const ForgotBody = z.object({ email: z.email().max(200) });
 const ResetBody = z.object({ token: z.string().min(20).max(200), password: PasswordSchema });
 
@@ -127,6 +128,33 @@ export class AuthController {
   @Input({ body: ChangePasswordBody })
   async changePassword(@ValidBody() body: z.infer<typeof ChangePasswordBody>) {
     await this.auth.changePassword(body.currentPassword, body.newPassword);
+  }
+
+  @TenantLevel()
+  @Patch('me')
+  @HttpCode(204)
+  @Input({ body: ProfileBody })
+  async updateProfile(@ValidBody() body: z.infer<typeof ProfileBody>) {
+    await this.auth.updateProfile(body);
+  }
+
+  @TenantLevel()
+  @Get('auth/sessions')
+  sessions(@Req() req: HttpReq) {
+    return this.auth.sessions(req.cookies?.[REFRESH_COOKIE]);
+  }
+
+  @TenantLevel()
+  @Delete('auth/sessions')
+  async revokeOthers(@Req() req: HttpReq) {
+    return { closed: await this.auth.revokeOtherSessions(req.cookies?.[REFRESH_COOKIE]) };
+  }
+
+  @TenantLevel()
+  @Delete('auth/sessions/:id')
+  @HttpCode(204)
+  async revokeSession(@Param('id', ParseUUIDPipe) id: string) {
+    await this.auth.revokeSession(id);
   }
 
   @TenantLevel()

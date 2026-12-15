@@ -148,6 +148,28 @@ export const passwordReset = core.table('password_reset', {
   createdAt: ts('created_at').notNull().defaultNow(),
 });
 
+export const userPreference = core.table('user_preference', {
+  id: uuid('id').primaryKey(),
+  userId: uuid('user_id').notNull(),
+  companyId: uuid('company_id'),
+  key: text('key').notNull(),
+  value: jsonb('value').$type<unknown>().notNull(),
+  updatedAt: ts('updated_at').notNull().defaultNow(),
+});
+
+export const backupRun = core.table('backup_run', {
+  id: uuid('id').primaryKey(),
+  requestedBy: uuid('requested_by'),
+  requestedAt: ts('requested_at').notNull().defaultNow(),
+  startedAt: ts('started_at'),
+  finishedAt: ts('finished_at'),
+  status: text('status').notNull().default('pending'),
+  name: text('name'),
+  dbBytes: bigint('db_bytes', { mode: 'number' }),
+  filesBytes: bigint('files_bytes', { mode: 'number' }),
+  message: text('message'),
+});
+
 export const refreshToken = core.table('refresh_token', {
   id: uuid('id').primaryKey(),
   userId: uuid('user_id').notNull(),

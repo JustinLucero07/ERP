@@ -64,11 +64,40 @@ export interface DatasetDef {
   fields: DatasetField[];
   /** date field used by default for relative period filters */
   dateField?: string;
+  /** how the AI assistant answers questions about this source; without it the assistant derives a basic topic */
+  assistant?: DatasetAssistant;
+}
+
+/**
+ * Assistant topic over a dataset: a small model only picks the topic, period, grouping and search text; the server
+ * computes the figures and writes the summary, so labels (with or without VAT, period) are always explicit.
+ */
+export interface DatasetAssistant {
+  /** topic name, Spanish, lower case, e.g. "ventas" */
+  topic: string;
+  /** when to use it (one sentence, Spanish) */
+  description: string;
+  /** figures summed in the answer, each with its Spanish label; the first one ranks the groups. `total: false`: only per group (e.g. units of different products) */
+  measures: Array<{ field: string; label: string; total?: boolean }>;
+  /** measures shown on each group row (default: the first one) */
+  row?: string[];
+  /** grouping used when the question asks for none (e.g. stock by product, receivables by customer) */
+  defaultGroup?: string;
+  /** distinct documents counted, e.g. { field: 'number', label: 'facturas' }; field '*' counts records */
+  documents?: { field: string; label: string };
+  /** grouping options: Spanish name → field (a date field groups by month) */
+  groups?: Record<string, string>;
+  /** text fields searched by the assistant's "buscar", most specific first */
+  search?: string[];
+  /** current state (balances, stock, catalog): not filtered by period unless asked */
+  snapshot?: boolean;
+  /** fields listed one per row (catalogs, documents) */
+  list?: string[];
 }
 
 export type WidgetData =
   | { kind: 'kpi'; value: number | null; format: 'money' | 'number' | 'pct'; previous?: number | null; caption?: string; link?: string }
-  | { kind: 'series'; format: 'money' | 'number'; points: Array<{ label: string; value: number }>; link?: string }
+  | { kind: 'series'; format: 'money' | 'number'; points: Array<{ label: string; value: number; link?: string }>; link?: string }
   | { kind: 'table'; columns: Array<{ key: string; label: string; type: ColumnType }>; rows: Array<Record<string, unknown>>; link?: string }
   | { kind: 'list'; items: Array<{ label: string; value?: string; tone?: 'neutral' | 'ok' | 'warn' | 'danger'; link?: string }>; empty?: string; link?: string };
 export interface WidgetProvider { load(): Promise<WidgetData> }
@@ -88,6 +117,32 @@ export interface WidgetDef {
  */
 export interface AssistantToolParameter { type: 'string' | 'number' | 'boolean'; description: string; enum?: string[]; required?: boolean }
 export interface AssistantToolHandler { run(args: Record<string, unknown>): Promise<unknown> }
+/** Set-up step shown on the home page until done (e.g. "Suba su firma electrónica"). */
+export interface ChecklistCheck { done(): Promise<boolean> }
+export interface ChecklistStepDef {
+  code: string;
+  label: string;
+  description?: string;
+  /** screen where the step is done */
+  link: string;
+  /** only users with this permission see the step */
+  permission?: string;
+  /** lower first */
+  order?: number;
+  check: ClassRef<ChecklistCheck>;
+}
+
+/** Global search (Ctrl+K): each module finds its own records, with its permission. */
+export interface SearchHit { id: string; title: string; subtitle?: string | null; link: string }
+export interface SearchProvider { search(q: string, limit: number): Promise<SearchHit[]> }
+export interface SearchProviderDef {
+  code: string;
+  /** group label, e.g. "Facturas" */
+  label: string;
+  permission: string;
+  provider: ClassRef<SearchProvider>;
+}
+
 export interface AssistantToolDef {
   /** module-prefixed, snake case after the dot, e.g. "sales.customer_balance" */
   code: string;
@@ -181,6 +236,10 @@ export interface ModuleManifest {
   scheduled?: ScheduledTaskDef[];
   /** Read-only tools for the AI assistant. */
   assistantTools?: AssistantToolDef[];
+  /** Phase 10: set-up steps on the home page */
+  checklist?: ChecklistStepDef[];
+  /** Phase 10: global search providers (Ctrl+K) */
+  search?: SearchProviderDef[];
 }
 
 const CODE_RE = /^[a-z][a-z0-9_-]*$/;

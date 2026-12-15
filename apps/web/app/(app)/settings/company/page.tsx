@@ -13,9 +13,9 @@ import { get, patch, post, put } from '@/lib/api';
 import { useSession } from '@/lib/session';
 import { useErrorText } from '@/lib/use-error-text';
 import { useForm } from '@/lib/use-form';
-import { companyColor } from '@/lib/utils';
+import { cn, companyColor } from '@/lib/utils';
 
-interface Company { id: string; legalName: string; tradeName: string | null; taxId: string; timezone: string; locale: string; status: string; version: number; settings: Record<string, number | string> }
+interface Company { id: string; legalName: string; tradeName: string | null; taxId: string; timezone: string; locale: string; status: string; version: number; settings: Record<string, unknown> & { brand?: { color: string | null } } }
 
 function CompanyPage() {
   const { me, can, reload } = useSession();
@@ -50,21 +50,24 @@ function CompanyForm({ id, editable, onSaved }: { id: string; editable: boolean;
   const errorText = useErrorText();
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ['company', id], queryFn: () => get<Company>(`/companies/${id}`) });
-  const form = useForm({ legalName: '', tradeName: '', timezone: '', amountDecimals: 2, quantityDecimals: 4, unitPriceDecimals: 4, version: 0 });
+  const form = useForm({ legalName: '', tradeName: '', timezone: '', amountDecimals: 2, quantityDecimals: 4, unitPriceDecimals: 4, brand: '', version: 0 });
   useEffect(() => {
     if (q.data) form.setValues({ legalName: q.data.legalName, tradeName: q.data.tradeName ?? '', timezone: q.data.timezone, version: q.data.version,
-      amountDecimals: Number(q.data.settings.amountDecimals), quantityDecimals: Number(q.data.settings.quantityDecimals), unitPriceDecimals: Number(q.data.settings.unitPriceDecimals) });
+      amountDecimals: Number(q.data.settings.amountDecimals), quantityDecimals: Number(q.data.settings.quantityDecimals), unitPriceDecimals: Number(q.data.settings.unitPriceDecimals),
+      brand: q.data.settings.brand?.color ?? '' });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [q.data]);
   if (!q.data) return <Spinner />;
   const v = form.values;
-  const save = () => form.submit(async () => {
+  const save = () => (v.brand && contrastWithWhite(v.brand) < 3 ? form.setFormError('Elija un color de marca más oscuro.') : form.submit(async () => {
     await patch(`/companies/${id}`, { version: v.version, legalName: v.legalName, tradeName: v.tradeName || null, timezone: v.timezone });
-    await put(`/companies/${id}/settings`, { amountDecimals: v.amountDecimals, quantityDecimals: v.quantityDecimals, unitPriceDecimals: v.unitPriceDecimals });
+    // the other settings travel unchanged (sending only the edited ones would reset them to their defaults)
+    await put(`/companies/${id}/settings`, { ...q.data.settings, amountDecimals: v.amountDecimals, quantityDecimals: v.quantityDecimals, unitPriceDecimals: v.unitPriceDecimals,
+      brand: { color: v.brand || null } });
     await qc.invalidateQueries({ queryKey: ['company', id] });
     onSaved();
     toast('Cambios guardados');
-  }, errorText);
+  }, errorText));
   const dec = (k: 'amountDecimals' | 'quantityDecimals' | 'unitPriceDecimals', label: string) => (
     <Field label={label}>{(p) => <Select {...p} value={v[k]} onChange={(e) => form.set(k, Number(e.target.value))}>{[0, 1, 2, 3, 4, 5, 6].map((n) => <option key={n} value={n}>{n}</option>)}</Select>}</Field>
   );
@@ -81,9 +84,46 @@ function CompanyForm({ id, editable, onSaved }: { id: string; editable: boolean;
           {dec('quantityDecimals', 'Decimales en cantidades')}
           {dec('unitPriceDecimals', 'Decimales en precio unitario')}
         </div>
+        <div className="col-span-2 mt-2"><BrandPicker value={v.brand} onChange={(c) => form.set('brand', c)} /></div>
       </fieldset>
     </Section>
   );
+}
+
+const BRAND_PRESETS = ['#0e5a6b', '#1d4ed8', '#4338ca', '#7c3aed', '#be185d', '#b91c1c', '#c2410c', '#15803d', '#0f766e', '#334155'];
+
+/** Brand color with a live preview; colors too light for white text on buttons are not accepted (contrast < 3:1). */
+function BrandPicker({ value, onChange }: { value: string; onChange(v: string): void }) {
+  const ratio = value ? contrastWithWhite(value) : 21;
+  const preview = value || '#0e5a6b';
+  return (
+    <div className="flex flex-col gap-2">
+      <span className="text-sm font-medium text-ink-soft">Color de la marca</span>
+      <div className="flex flex-wrap items-center gap-2" role="radiogroup" aria-label="Color de la marca">
+        <button type="button" role="radio" aria-checked={!value} onClick={() => onChange('')}
+          className={cn('h-8 rounded-md border px-2.5 text-sm', !value ? 'border-primary text-primary' : 'border-line text-ink-soft hover:border-line-strong')}>Del sistema</button>
+        {BRAND_PRESETS.map((c) => (
+          <button key={c} type="button" role="radio" aria-checked={value === c} aria-label={c} onClick={() => onChange(c)} style={{ background: c }}
+            className={cn('size-8 rounded-full ring-offset-2 ring-offset-surface transition-transform hover:scale-110', value === c && 'ring-2 ring-ink')} />
+        ))}
+        <label className="flex h-8 items-center gap-2 rounded-md border border-line px-2 text-sm text-ink-soft">
+          Otro <input type="color" value={preview} onChange={(e) => onChange(e.target.value)} className="size-5 cursor-pointer border-0 bg-transparent p-0" aria-label="Elegir otro color" />
+        </label>
+      </div>
+      <div className="flex items-center gap-3 rounded-md border border-line bg-paper p-3">
+        <span className="rounded-md px-3 py-1.5 text-sm font-medium text-white" style={{ background: preview }}>Botón principal</span>
+        <span className="text-sm font-medium" style={{ color: preview }}>Enlace</span>
+        <span className="rounded-full px-2 py-0.5 text-xs font-medium" style={{ background: `color-mix(in oklab, ${preview} 14%, var(--color-surface))`, color: preview }}>Etiqueta</span>
+      </div>
+      {ratio < 3 && <Alert tone="warn">Ese color es muy claro: el texto blanco de los botones no se leería bien. Elija uno más oscuro.</Alert>}
+    </div>
+  );
+}
+
+function contrastWithWhite(hex: string): number {
+  const n = Number.parseInt(hex.slice(1), 16);
+  const [r, g, b] = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => { const c = v / 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; });
+  return 1.05 / (0.2126 * r! + 0.7152 * g! + 0.0722 * b! + 0.05);
 }
 
 function NewCompany({ open, onClose }: { open: boolean; onClose(): void }) {

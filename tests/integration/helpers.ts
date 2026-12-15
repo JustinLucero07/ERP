@@ -70,12 +70,15 @@ export class Client {
   constructor(private readonly baseUrl: string) {}
 
   apiKey?: string;
+  /** browser identity, to test sign-ins from another device */
+  userAgent?: string;
 
   async req<T = any>(method: string, path: string, body?: unknown): Promise<HttpResult<T>> {
     const headers: Record<string, string> = { 'content-type': 'application/json' };
     if (this.token) headers.authorization = `Bearer ${this.token}`;
     if (this.apiKey) headers['x-api-key'] = this.apiKey;
     if (this.cookie) headers.cookie = this.cookie;
+    if (this.userAgent) headers['user-agent'] = this.userAgent;
     const res = await fetch(`${this.baseUrl}${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
     const setCookie = res.headers.get('set-cookie');
     if (setCookie?.startsWith('erp_rt=')) this.cookie = setCookie.split(';')[0];

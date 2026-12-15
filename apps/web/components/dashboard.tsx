@@ -1,30 +1,38 @@
 'use client';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { RefreshCw } from 'lucide-react';
+import { ArrowDown, ArrowUp, Check, CheckCircle2, Circle, EyeOff, GripVertical, LayoutGrid, Plus, RefreshCw, RotateCcw, X } from 'lucide-react';
 import Link from 'next/link';
+import { useState } from 'react';
 import { BarChart, formatValue, Kpi } from '@/components/charts';
+import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/misc';
-import { get } from '@/lib/api';
+import { get, put } from '@/lib/api';
 import { fmtMoney, fmtQty } from '@/lib/format';
 import { cn } from '@/lib/utils';
 
 type ColumnType = 'text' | 'number' | 'money' | 'date' | 'boolean';
+type Size = 'sm' | 'md' | 'lg';
 type WidgetData =
   | { kind: 'kpi'; value: number | null; format: 'money' | 'number' | 'pct'; previous?: number | null; caption?: string; link?: string }
-  | { kind: 'series'; format: 'money' | 'number'; points: Array<{ label: string; value: number }>; link?: string }
+  | { kind: 'series'; format: 'money' | 'number'; points: Array<{ label: string; value: number; link?: string }>; link?: string }
   | { kind: 'table'; columns: Array<{ key: string; label: string; type: ColumnType }>; rows: Array<Record<string, unknown>>; link?: string }
   | { kind: 'list'; items: Array<{ label: string; value?: string; tone?: 'neutral' | 'ok' | 'warn' | 'danger'; link?: string }>; empty?: string; link?: string };
-interface Widget { code: string; module: string; label: string; size: 'sm' | 'md' | 'lg'; data: WidgetData | null; error: string | null }
+interface Widget { code: string; module: string; label: string; size: Size; data: WidgetData | null; error: string | null }
+interface Layout { order: string[]; hidden: string[]; sizes: Record<string, Size> }
+interface Checklist { items: Array<{ code: string; label: string; description: string | null; link: string; done: boolean }>; dismissed: boolean }
 
 const cell = (v: unknown, t: ColumnType) => (t === 'money' ? fmtMoney(v as string) : t === 'number' ? fmtQty(v as string) : String(v ?? '—'));
 const TONE = { neutral: 'bg-ink/30', ok: 'bg-ok', warn: 'bg-warn', danger: 'bg-danger' } as const;
 const TONE_WORD = { neutral: '', ok: 'Bien', warn: 'Atención', danger: 'Urgente' } as const;
+const SPAN: Record<Size, string> = { sm: '', md: 'xl:col-span-2', lg: 'md:col-span-2 xl:col-span-4' };
+const SIZE_LABEL: Record<Size, string> = { sm: 'Pequeño', md: 'Mediano', lg: 'Ancho' };
+const EMPTY: Layout = { order: [], hidden: [], sizes: {} };
 
-function Body({ w }: { w: Widget }) {
+function Body({ w, size }: { w: Widget; size: Size }) {
   const d = w.data;
   if (w.error || !d) return <p className="text-sm text-danger">{w.error ?? 'Sin datos'}</p>;
   if (d.kind === 'kpi') return <Kpi value={d.value} previous={d.previous} format={d.format} caption={d.caption} />;
-  if (d.kind === 'series') return <BarChart points={d.points} format={d.format} title={w.label} width={w.size === 'lg' ? 1100 : 560} height={w.size === 'lg' ? 220 : 180} />;
+  if (d.kind === 'series') return <BarChart points={d.points} format={d.format} title={w.label} width={size === 'lg' ? 1100 : 560} height={size === 'lg' ? 220 : 180} />;
   if (d.kind === 'table') return d.rows.length === 0 ? <p className="text-sm text-ink-faint">Sin datos</p> : (
     <table className="w-full text-base">
       <thead><tr>{d.columns.map((c) => <th key={c.key} className={cn('pb-1 text-left text-sm font-medium text-ink-soft', (c.type === 'money' || c.type === 'number') && 'text-right')}>{c.label}</th>)}</tr></thead>
@@ -45,30 +53,144 @@ function Body({ w }: { w: Widget }) {
   );
 }
 
-/** Home dashboard: the indicators of the enabled modules the user may see, each with its own error state. */
+/** Set-up steps declared by the modules, until all are done or the user hides the card. */
+function SetupChecklist() {
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ['checklist'], queryFn: () => get<Checklist>('/onboarding/checklist'), staleTime: 60_000 });
+  if (!q.data || q.data.dismissed || !q.data.items.length) return null;
+  const done = q.data.items.filter((i) => i.done).length;
+  if (done === q.data.items.length) return null;
+  const pct = Math.round((done / q.data.items.length) * 100);
+  const hide = async () => { await put('/me/preferences/checklist', { value: 'dismissed' }); await qc.invalidateQueries({ queryKey: ['checklist'] }); };
+  return (
+    <section className="page-enter mb-4 rounded-lg border border-line bg-surface p-4" aria-labelledby="setup-title">
+      <header className="mb-3 flex flex-wrap items-center gap-3">
+        <h2 id="setup-title" className="text-base font-semibold">Primeros pasos</h2>
+        <span className="num text-sm text-ink-soft">{done} de {q.data.items.length} listos</span>
+        <div className="h-2 min-w-32 flex-1 overflow-hidden rounded-full bg-line" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label="Avance de la puesta en marcha">
+          <div className="h-full rounded-full bg-primary transition-[width] duration-500" style={{ width: `${pct}%` }} />
+        </div>
+        <button type="button" onClick={() => void hide()} className="rounded p-1 text-ink-faint hover:bg-ink/5 hover:text-ink" aria-label="Ocultar los primeros pasos" title="Ocultar"><X className="size-4" /></button>
+      </header>
+      <ol className="grid grid-cols-1 gap-2 md:grid-cols-2 xl:grid-cols-3">
+        {q.data.items.map((i) => (
+          <li key={i.code}>
+            <Link href={i.link} className={cn('flex h-full items-start gap-2.5 rounded-md border p-2.5 transition-colors', i.done ? 'border-transparent bg-paper text-ink-faint' : 'border-line hover:border-primary hover:bg-primary-wash/40')}>
+              {i.done ? <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-ok" aria-label="Listo" /> : <Circle className="mt-0.5 size-4 shrink-0 text-ink-faint" aria-label="Pendiente" />}
+              <span className="min-w-0">
+                <span className={cn('block text-base font-medium', i.done ? 'line-through' : 'text-ink')}>{i.label}</span>
+                {i.description && !i.done && <span className="block text-sm text-ink-soft">{i.description}</span>}
+              </span>
+            </Link>
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}
+
+/**
+ * Home dashboard: the indicators of the enabled modules the user may see. Each user arranges them (order, size,
+ * hidden) per company; the layout is saved in their preferences.
+ */
 export function Dashboard() {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ['dashboard'], queryFn: () => get<Widget[]>('/dashboard'), staleTime: 60_000 });
-  if (q.isLoading) return <Spinner />;
-  if (!q.data?.length) return <p className="text-ink-soft">No hay indicadores para sus permisos y módulos activos.</p>;
+  const pref = useQuery({ queryKey: ['pref', 'dashboard'], queryFn: () => get<{ value: Layout | null }>('/me/preferences/dashboard'), staleTime: 300_000 });
+  const [editing, setEditing] = useState(false);
+  const [dragging, setDragging] = useState<string | null>(null);
+  const layout: Layout = { ...EMPTY, ...(pref.data?.value ?? {}) };
+  const save = async (next: Layout | null) => {
+    qc.setQueryData(['pref', 'dashboard'], { value: next });
+    await (next ? put('/me/preferences/dashboard', { value: next }) : put('/me/preferences/dashboard', { value: null }));
+  };
+  if (q.isLoading || pref.isLoading) return <><SetupChecklist /><Spinner /></>;
+  const all = q.data ?? [];
+  if (!all.length) return <><SetupChecklist /><p className="text-ink-soft">No hay indicadores para sus permisos y módulos activos.</p></>;
+  const rank = (code: string) => { const i = layout.order.indexOf(code); return i < 0 ? 1000 + all.findIndex((w) => w.code === code) : i; };
+  const ordered = [...all].sort((a, b) => rank(a.code) - rank(b.code));
+  const visible = ordered.filter((w) => !layout.hidden.includes(w.code));
+  const hidden = ordered.filter((w) => layout.hidden.includes(w.code));
+  const sizeOf = (w: Widget) => layout.sizes[w.code] ?? w.size;
+  const codes = () => ordered.map((w) => w.code);
+  const move = (code: string, delta: number) => {
+    const list = visible.map((w) => w.code);
+    const i = list.indexOf(code); const j = i + delta;
+    if (j < 0 || j >= list.length) return;
+    [list[i], list[j]] = [list[j]!, list[i]!];
+    void save({ ...layout, order: [...list, ...hidden.map((w) => w.code)] });
+  };
+  const dropOn = (target: string) => {
+    if (!dragging || dragging === target) return;
+    const list = codes().filter((c) => c !== dragging);
+    list.splice(list.indexOf(target), 0, dragging);
+    void save({ ...layout, order: list });
+    setDragging(null);
+  };
   return (
     <>
-      <div className="mb-2 flex justify-end">
-        <button type="button" className="inline-flex items-center gap-1 text-sm text-ink-soft hover:text-ink" onClick={() => void qc.invalidateQueries({ queryKey: ['dashboard'] })}>
-          <RefreshCw className={cn('size-3.5', q.isFetching && 'animate-spin')} />Actualizar
-        </button>
+      <SetupChecklist />
+      <div className="mb-2 flex items-center justify-end gap-3">
+        {editing ? (
+          <>
+            <span className="mr-auto text-sm text-ink-soft">Arrastre los indicadores para ordenarlos, cambie su tamaño u ocúltelos.</span>
+            <Button size="sm" variant="ghost" onClick={() => void save(null)}><RotateCcw className="size-4" />Restablecer</Button>
+            <Button size="sm" onClick={() => setEditing(false)}><Check className="size-4" />Listo</Button>
+          </>
+        ) : (
+          <>
+            <button type="button" className="inline-flex items-center gap-1 text-sm text-ink-soft hover:text-ink" onClick={() => setEditing(true)}><LayoutGrid className="size-3.5" />Personalizar</button>
+            <button type="button" className="inline-flex items-center gap-1 text-sm text-ink-soft hover:text-ink" onClick={() => void qc.invalidateQueries({ queryKey: ['dashboard'] })}>
+              <RefreshCw className={cn('size-3.5', q.isFetching && 'animate-spin')} />Actualizar
+            </button>
+          </>
+        )}
       </div>
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
-        {q.data.map((w) => (
-          <section key={w.code} className={cn('flex flex-col gap-3 rounded-lg border border-line bg-surface p-4', w.size === 'md' && 'xl:col-span-2', w.size === 'lg' && 'md:col-span-2 xl:col-span-4')}>
-            <header className="flex items-baseline justify-between gap-2">
-              <h2 className="text-base font-semibold text-ink">{w.label}</h2>
-              {w.data?.link && <Link href={w.data.link} className="text-sm text-primary hover:underline">Ver</Link>}
-            </header>
-            <Body w={w} />
-          </section>
-        ))}
+      <div className="stagger grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
+        {visible.map((w, idx) => {
+          const size = sizeOf(w);
+          return (
+            <section key={w.code} aria-label={w.label}
+              draggable={editing} onDragStart={() => setDragging(w.code)} onDragEnd={() => setDragging(null)}
+              onDragOver={(e) => { if (editing) e.preventDefault(); }} onDrop={() => dropOn(w.code)}
+              className={cn('flex flex-col gap-3 rounded-lg border bg-surface p-4 transition-shadow', SPAN[size],
+                editing ? 'border-dashed border-line-strong' : 'border-line', dragging === w.code && 'opacity-50', editing && dragging && dragging !== w.code && 'hover:ring-2 hover:ring-primary/40')}>
+              <header className="flex items-baseline justify-between gap-2">
+                {editing && <GripVertical className="size-4 shrink-0 cursor-grab self-center text-ink-faint" aria-hidden />}
+                <h2 className="flex-1 text-base font-semibold text-ink">{w.label}</h2>
+                {!editing && w.data?.link && <Link href={w.data.link} className="text-sm text-primary hover:underline">Ver</Link>}
+              </header>
+              {editing && (
+                <div className="-mt-1 flex items-center gap-0.5 border-b border-dashed border-line pb-2">
+                  <button type="button" className="rounded p-1 text-ink-soft hover:bg-ink/5 disabled:opacity-30" disabled={idx === 0} onClick={() => move(w.code, -1)} aria-label={`Mover ${w.label} antes`}><ArrowUp className="size-3.5" /></button>
+                  <button type="button" className="rounded p-1 text-ink-soft hover:bg-ink/5 disabled:opacity-30" disabled={idx === visible.length - 1} onClick={() => move(w.code, 1)} aria-label={`Mover ${w.label} después`}><ArrowDown className="size-3.5" /></button>
+                  <span className="mx-1 flex overflow-hidden rounded border border-line" role="radiogroup" aria-label={`Tamaño de ${w.label}`}>
+                    {(['sm', 'md', 'lg'] as const).map((s) => (
+                      <button key={s} type="button" role="radio" aria-checked={size === s} title={SIZE_LABEL[s]} onClick={() => void save({ ...layout, sizes: { ...layout.sizes, [w.code]: s } })}
+                        className={cn('px-1.5 text-xs font-medium uppercase', size === s ? 'bg-primary text-white' : 'text-ink-soft hover:bg-ink/5')}>{s === 'sm' ? 'S' : s === 'md' ? 'M' : 'L'}</button>
+                    ))}
+                  </span>
+                  <button type="button" className="ml-auto inline-flex items-center gap-1 rounded px-1.5 py-1 text-xs text-ink-soft hover:bg-ink/5 hover:text-danger" onClick={() => void save({ ...layout, hidden: [...layout.hidden, w.code] })} aria-label={`Ocultar ${w.label}`}><EyeOff className="size-3.5" />Ocultar</button>
+                </div>
+              )}
+              <Body w={w} size={size} />
+            </section>
+          );
+        })}
       </div>
+      {editing && hidden.length > 0 && (
+        <div className="pop mt-4 rounded-lg border border-dashed border-line-strong p-3">
+          <p className="mb-2 text-sm text-ink-soft">Indicadores ocultos</p>
+          <div className="flex flex-wrap gap-2">
+            {hidden.map((w) => (
+              <button key={w.code} type="button" onClick={() => void save({ ...layout, hidden: layout.hidden.filter((c) => c !== w.code) })}
+                className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface px-3 py-1 text-sm hover:border-primary hover:text-primary">
+                <Plus className="size-3.5" />{w.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
     </>
   );
 }

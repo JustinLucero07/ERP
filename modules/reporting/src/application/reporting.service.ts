@@ -39,7 +39,7 @@ export class ReportingService implements ReportingQueries {
     const out: Array<Omit<DatasetDef, 'sql'> & { module: string }> = [];
     for (const m of this.registry.all) {
       if (!enabled.has(m.code)) continue;
-      for (const d of m.datasets ?? []) if (await this.permissions.can(d.permission)) out.push({ code: d.code, label: d.label, description: d.description, permission: d.permission, fields: d.fields, dateField: d.dateField, module: m.code });
+      for (const d of m.datasets ?? []) if (await this.permissions.can(d.permission)) out.push({ code: d.code, label: d.label, description: d.description, permission: d.permission, fields: d.fields, dateField: d.dateField, assistant: d.assistant, module: m.code });
     }
     return out;
   }

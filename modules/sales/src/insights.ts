@@ -3,6 +3,9 @@ import { sql } from 'drizzle-orm';
 import type { DatasetDef, WidgetData, WidgetProvider } from '@erp/module-sdk';
 import { companyToday, DbService } from '@erp/core';
 
+/** Last day of a month given as YYYY-MM. */
+const monthEnd = (ym: string) => new Date(Date.UTC(Number(ym.slice(0, 4)), Number(ym.slice(5, 7)), 0)).toISOString().slice(0, 10);
+
 const rows = async <T>(db: DbService, q: ReturnType<typeof sql>) => (await db.q.execute(q)).rows as T[];
 
 export const SALES_DATASETS: DatasetDef[] = [
@@ -21,11 +24,18 @@ export const SALES_DATASETS: DatasetDef[] = [
       { key: 'tax', label: 'Impuestos', type: 'money', aggregate: 'sum' }, { key: 'total', label: 'Total', type: 'money', aggregate: 'sum' },
       { key: 'cost', label: 'Costo', type: 'money', aggregate: 'sum' }, { key: 'margin', label: 'Margen', type: 'money', aggregate: 'sum' }, { key: 'paymentMethod', label: 'Forma de pago', type: 'text' },
     ],
+    assistant: {
+      topic: 'ventas', description: 'Ventas facturadas: cuánto se vendió, a qué clientes, qué productos, por mes.',
+      measures: [{ field: 'subtotal', label: 'Ventas sin IVA' }, { field: 'tax', label: 'IVA' }, { field: 'total', label: 'Total facturado con IVA' }, { field: 'qty', label: 'Unidades vendidas' }, { field: 'margin', label: 'Margen bruto' }],
+      documents: { field: 'number', label: 'facturas' },
+      groups: { cliente: 'customer', producto: 'product', categoria: 'category', mes: 'date', sucursal: 'branch', forma_de_pago: 'paymentMethod', factura: 'number' },
+      search: ['customer', 'product', 'productCode', 'number', 'category'],
+    },
   },
   {
     code: 'sales.receivables', label: 'Cartera de clientes', description: 'Facturas con saldo pendiente y días de vencimiento', permission: 'sales.receivable.read', dateField: 'dueDate',
     sql: `select c.legal_name as "customer", c.id_number as "customerId", i.number as "number", i.doc_date as "date", i.due_date as "dueDate", i.total as "total", i.paid_amount as "paid",
-      i.credited_amount as "credited", i.balance as "balance", greatest(0, current_date - i.due_date) as "daysOverdue",
+      i.credited_amount as "credited", i.balance as "balance", case when current_date > i.due_date then i.balance else 0 end as "overdue", greatest(0, current_date - i.due_date) as "daysOverdue",
       case when current_date <= i.due_date then 'Por vencer' when current_date - i.due_date <= 30 then '1 a 30 días' when current_date - i.due_date <= 60 then '31 a 60 días'
            when current_date - i.due_date <= 90 then '61 a 90 días' else 'Más de 90 días' end as "bucket"
       from sales.invoice i join core.party c on c.id = i.customer_id where i.status = 'posted' and i.balance > 0`,
@@ -33,9 +43,16 @@ export const SALES_DATASETS: DatasetDef[] = [
       { key: 'customer', label: 'Cliente', type: 'text' }, { key: 'customerId', label: 'Identificación', type: 'text' }, { key: 'number', label: 'Factura', type: 'text' },
       { key: 'date', label: 'Fecha', type: 'date' }, { key: 'dueDate', label: 'Vencimiento', type: 'date' }, { key: 'total', label: 'Total', type: 'money', aggregate: 'sum' },
       { key: 'paid', label: 'Cobrado', type: 'money', aggregate: 'sum' }, { key: 'credited', label: 'Notas de crédito', type: 'money', aggregate: 'sum' },
-      { key: 'balance', label: 'Saldo', type: 'money', aggregate: 'sum' }, { key: 'daysOverdue', label: 'Días vencida', type: 'number', aggregate: 'max' },
+      { key: 'balance', label: 'Saldo', type: 'money', aggregate: 'sum' }, { key: 'overdue', label: 'Saldo vencido', type: 'money', aggregate: 'sum' }, { key: 'daysOverdue', label: 'Días vencida', type: 'number', aggregate: 'max' },
       { key: 'bucket', label: 'Antigüedad', type: 'text' },
     ],
+    assistant: {
+      topic: 'cartera', description: 'Cuentas por cobrar: cuánto deben los clientes, facturas pendientes y vencidas.',
+      measures: [{ field: 'balance', label: 'Saldo por cobrar' }, { field: 'overdue', label: 'Saldo vencido (atrasado)' }], row: ['balance', 'overdue'],
+      documents: { field: 'number', label: 'facturas pendientes' }, defaultGroup: 'cliente',
+      groups: { cliente: 'customer', antiguedad: 'bucket', factura: 'number' },
+      search: ['customer', 'customerId', 'number'], snapshot: true,
+    },
   },
 ];
 
@@ -60,7 +77,8 @@ export class SalesTrendWidget implements WidgetProvider {
     const today = await companyToday(this.db);
     const r = await rows<{ m: string; v: string }>(this.db, sql`select to_char(m, 'YYYY-MM') as m, coalesce((select sum(subtotal - credited_amount * subtotal / nullif(total, 0)) from sales.invoice
       where status = 'posted' and date_trunc('month', doc_date) = m), 0) as v from generate_series(date_trunc('month', ${today}::date) - interval '11 months', date_trunc('month', ${today}::date), interval '1 month') m order by m`);
-    return { kind: 'series', format: 'money', points: r.map((x) => ({ label: x.m, value: Number(x.v) })), link: '/reporting/builder?dataset=sales.invoice_lines' };
+    return { kind: 'series', format: 'money', points: r.map((x) => ({ label: x.m, value: Number(x.v), link: `/sales/invoices?from=${x.m}-01&to=${monthEnd(x.m)}&status=posted` })),
+      link: '/reporting/builder?dataset=sales.invoice_lines' };
   }
 }
 

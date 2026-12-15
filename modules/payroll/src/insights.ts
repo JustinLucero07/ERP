@@ -9,15 +9,29 @@ import { employee } from './infrastructure/schema.js';
 export const PAYROLL_DATASETS: DatasetDef[] = [{
   code: 'payroll.payslip_lines', label: 'Roles de pago (detalle por concepto)', description: 'Ingresos, descuentos, aportes y provisiones de los roles aprobados', permission: 'payroll.run.read', dateField: 'periodEnd',
   sql: `select r.period_end as "periodEnd", r.number as "run", r.kind as "runKind", p.legal_name as "employee", p.id_number as "employeeId", b.name as "branch", pos.department as "department",
-    l.code as "conceptCode", l.name as "concept", l.kind as "kind", l.amount as "amount"
+    l.code as "conceptCode", l.name as "concept", l.kind as "kind", l.amount as "amount",
+    case when l.kind = 'earning' then l.amount else 0 end as "earnings", case when l.kind = 'deduction' then l.amount else 0 end as "deductions",
+    case l.kind when 'earning' then l.amount when 'deduction' then -l.amount else 0 end as "netPay",
+    case when l.kind = 'employer' then l.amount else 0 end as "employerCost", case when l.kind = 'provision' then l.amount else 0 end as "provisions"
     from payroll.run_line l join payroll.run r on r.id = l.run_id join payroll.employee e on e.id = l.employee_id join core.party p on p.id = e.party_id
     left join core.branch b on b.id = e.branch_id left join payroll.position pos on pos.id = e.position_id where r.status = 'posted'`,
   fields: [
     { key: 'periodEnd', label: 'Fin del período', type: 'date' }, { key: 'run', label: 'Rol', type: 'text' }, { key: 'runKind', label: 'Tipo de rol', type: 'text' },
     { key: 'employee', label: 'Empleado', type: 'text' }, { key: 'employeeId', label: 'Cédula', type: 'text' }, { key: 'branch', label: 'Sucursal', type: 'text' },
     { key: 'department', label: 'Departamento', type: 'text' }, { key: 'conceptCode', label: 'Código de concepto', type: 'text' }, { key: 'concept', label: 'Concepto', type: 'text' },
-    { key: 'kind', label: 'Clase', type: 'text' }, { key: 'amount', label: 'Valor', type: 'money', aggregate: 'sum' },
+    { key: 'kind', label: 'Clase', type: 'text' }, { key: 'amount', label: 'Valor', type: 'money', aggregate: 'sum' }, { key: 'earnings', label: 'Ingresos', type: 'money', aggregate: 'sum' },
+    { key: 'deductions', label: 'Descuentos', type: 'money', aggregate: 'sum' }, { key: 'netPay', label: 'Neto a recibir', type: 'money', aggregate: 'sum' },
+    { key: 'employerCost', label: 'Aportes patronales', type: 'money', aggregate: 'sum' }, { key: 'provisions', label: 'Provisiones', type: 'money', aggregate: 'sum' },
   ],
+  assistant: {
+    topic: 'nomina', description: 'Roles de pago aprobados: sueldos, ingresos, descuentos, aportes y provisiones por empleado, concepto o mes.',
+    measures: [{ field: 'earnings', label: 'Ingresos de los empleados (sueldos, horas extra, otros)' }, { field: 'deductions', label: 'Descuentos (IESS personal, préstamos, otros)' },
+      { field: 'netPay', label: 'Neto a recibir por los empleados' }, { field: 'employerCost', label: 'Aportes patronales' }, { field: 'provisions', label: 'Provisiones (décimos, vacaciones, fondos de reserva)' },
+      { field: 'amount', label: 'Valor', total: false }],
+    row: ['earnings', 'netPay'], documents: { field: 'employeeId', label: 'empleados' },
+    groups: { empleado: 'employee', concepto: 'concept', clase: 'kind', departamento: 'department', mes: 'periodEnd', rol: 'run' },
+    search: ['employee', 'employeeId', 'concept', 'kind', 'department'],
+  },
 }];
 
 @Injectable()

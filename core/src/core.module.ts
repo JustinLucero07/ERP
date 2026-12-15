@@ -2,6 +2,9 @@ import { Module } from '@nestjs/common';
 import { AuditController, AuditService } from './audit/audit.controller.js';
 import { AuthController } from './auth/auth.controller.js';
 import { AuthService } from './auth/auth.service.js';
+import { ExperienceController } from './experience/experience.controller.js';
+import { ExperienceService } from './experience/experience.service.js';
+import { BrandStep, FirstCustomerStep, PartySearch, TeamStep } from './experience/core-steps.js';
 import { FinanceController } from './finance/finance.controller.js';
 import { FinanceService } from './finance/finance.service.js';
 import { HealthController } from './health/health.controller.js';
@@ -54,12 +57,15 @@ const services = [
   DashboardService, ImportService, SetupWizardService, CustomersImporter, SuppliersImporter, CoreSampleData,
   // integrations
   WebhooksService, WebhookFanoutHandler, ApiKeysService, EventsAdminService,
+  // experience (Phase 10a)
+  ExperienceService, TeamStep, BrandStep, FirstCustomerStep, PartySearch,
 ];
 
 @Module({
   controllers: [
     HealthController, AuthController, OrganizationController, SecurityController, PartiesController, FinanceController,
     ParametersController, AuditController, MetaController, MetadataController, IntegrationsController, OnboardingController,
+    ExperienceController,
   ],
   providers: [
     ...services,

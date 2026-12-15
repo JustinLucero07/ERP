@@ -17,6 +17,12 @@ export const OPTICS_DATASETS: DatasetDef[] = [{
     { key: 'type', label: 'Tipo de cita', type: 'text' }, { key: 'status', label: 'Estado', type: 'text' }, { key: 'recordNumber', label: 'Historia', type: 'text' },
     { key: 'invoiced', label: 'Facturada', type: 'text' },
   ],
+  assistant: {
+    topic: 'citas', description: 'Agenda de citas por profesional, tipo o estado (sin datos clínicos).',
+    measures: [], documents: { field: '*', label: 'citas' },
+    groups: { profesional: 'practitioner', tipo: 'type', estado: 'status', facturada: 'invoiced', mes: 'date' }, search: ['practitioner', 'type', 'status', 'specialty'],
+    list: ['date', 'practitioner', 'type', 'status', 'invoiced'],
+  },
 }];
 
 @Injectable()

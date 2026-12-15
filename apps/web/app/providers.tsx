@@ -3,8 +3,10 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { type ReactNode, useState } from 'react';
 import { ToastProvider } from '@/components/ui/toast';
 import { ApiError } from '@/lib/api';
+import { useServiceWorker } from '@/lib/pwa';
 
 export function Providers({ children }: { children: ReactNode }) {
+  useServiceWorker();
   const [client] = useState(() => new QueryClient({
     defaultOptions: {
       queries: {

@@ -3,7 +3,7 @@ import type { DatasetDef, DatasetField } from '@erp/module-sdk';
 
 export type FilterOp = 'eq' | 'ne' | 'gt' | 'gte' | 'lt' | 'lte' | 'contains' | 'between' | 'in' | 'empty' | 'not_empty' | 'period';
 export type Bucket = 'day' | 'month' | 'quarter' | 'year';
-export type Measure = 'sum' | 'avg' | 'min' | 'max' | 'count';
+export type Measure = 'sum' | 'avg' | 'min' | 'max' | 'count' | 'distinct';
 export type Period = 'today' | 'this_week' | 'this_month' | 'last_month' | 'this_quarter' | 'this_year' | 'last_year' | 'last_7_days' | 'last_30_days';
 export interface ReportDefinition {
   dataset: string;
@@ -14,11 +14,13 @@ export interface ReportDefinition {
   measures: Array<{ field: string; fn: Measure }>;
   sort?: Array<{ key: string; dir: 'asc' | 'desc' }>;
   limit?: number;
+  /** without grouping: one row with the measures over every matching record (instead of listing columns) */
+  totalsOnly?: boolean;
 }
 export interface OutputColumn { key: string; label: string; type: DatasetField['type'] }
 
 export class ReportError extends Error {}
-const MEASURE_LABEL: Record<Measure, string> = { sum: 'Total', avg: 'Promedio', min: 'Mínimo', max: 'Máximo', count: 'Cantidad' };
+const MEASURE_LABEL: Record<Measure, string> = { sum: 'Total', avg: 'Promedio', min: 'Mínimo', max: 'Máximo', count: 'Cantidad', distinct: 'Cantidad de' };
 const BUCKET_FMT: Record<Bucket, string> = { day: 'YYYY-MM-DD', month: 'YYYY-MM', quarter: 'YYYY-"T"Q', year: 'YYYY' };
 const BUCKET_LABEL: Record<Bucket, string> = { day: 'día', month: 'mes', quarter: 'trimestre', year: 'año' };
 
@@ -85,7 +87,8 @@ export function buildQuery(ds: DatasetDef, def: ReportDefinition, opts: { today:
   const columns: OutputColumn[] = [];
   const select: SQL[] = [];
   const groupExprs: SQL[] = [];
-  if (def.groupBy.length) {
+  // grouped, or (totalsOnly) a single row of grand totals without grouping
+  if (def.groupBy.length || (def.totalsOnly && def.measures.length)) {
     for (const g of def.groupBy) {
       const fd = field(g.field);
       if (g.bucket && fd.type !== 'date') throw new ReportError(`Solo las fechas se agrupan por ${BUCKET_LABEL[g.bucket]}`);
@@ -104,6 +107,12 @@ export function buildQuery(ds: DatasetDef, def: ReportDefinition, opts: { today:
         continue;
       }
       const fd = field(m.field);
+      if (m.fn === 'distinct') {
+        const key = `distinct_${fd.key}`;
+        select.push(sql`count(distinct ${col(fd.key)})::int as ${sql.raw(`"${key}"`)}`);
+        columns.push({ key, label: `${MEASURE_LABEL.distinct} ${fd.label.toLowerCase()}`, type: 'number' });
+        continue;
+      }
       if (!['number', 'money'].includes(fd.type) && m.fn !== 'min' && m.fn !== 'max') throw new ReportError(`${fd.label} no es numérico`);
       const key = `${m.fn}_${fd.key}`;
       select.push(sql`${sql.raw(m.fn)}(${col(fd.key)}) as ${sql.raw(`"${key}"`)}`);
@@ -136,7 +145,8 @@ export function buildQuery(ds: DatasetDef, def: ReportDefinition, opts: { today:
 export function totals(columns: OutputColumn[], rows: Array<Record<string, unknown>>, def: ReportDefinition): Record<string, string> | null {
   const out: Record<string, string> = {};
   for (const c of columns) {
-    const summable = def.groupBy.length ? c.key === 'count' || c.key.startsWith('sum_') : c.type === 'money' || c.type === 'number';
+    const aggregated = def.groupBy.length > 0 || Boolean(def.totalsOnly && def.measures.length);
+    const summable = aggregated ? c.key === 'count' || c.key.startsWith('sum_') : c.type === 'money' || c.type === 'number';
     if (!summable) continue;
     out[c.key] = rows.reduce((a, r) => a + Number(r[c.key] ?? 0), 0).toFixed(c.type === 'money' || c.key.startsWith('sum_') ? 2 : 0);
   }

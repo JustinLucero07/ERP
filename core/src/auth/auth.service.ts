@@ -5,7 +5,8 @@ import { DomainError, newId } from '@erp/kernel';
 import { APP_CONFIG, type AppConfig } from '../platform/config.js';
 import { systemContext } from '../platform/context.js';
 import { DbService } from '../platform/db/db.service.js';
-import { company, passwordReset, refreshToken, userAccount, userCompany } from '../platform/db/schema.js';
+import { company, notification, passwordReset, refreshToken, userAccount, userCompany } from '../platform/db/schema.js';
+import { deviceLabel } from './device.js';
 import { MailService } from '../metadata/mail.service.js';
 import { ModuleActivationService } from '../platform/modules/module-activation.service.js';
 import { PermissionService } from '../platform/security/permission.service.js';
@@ -221,6 +222,7 @@ export class AuthService {
         id: company.id, legalName: company.legalName, tradeName: company.tradeName, taxId: company.taxId,
         countryCode: company.countryCode, localizationCode: company.localizationCode, baseCurrency: company.baseCurrency,
         timezone: company.timezone, status: company.status, isDefault: sql<boolean>`coalesce(${userCompany.isDefault}, false)`,
+        brandColor: sql<string | null>`${company.settings}->'brand'->>'color'`,
       };
       const base = this.db.q.select(cols).from(company)
         .leftJoin(userCompany, and(eq(userCompany.companyId, company.id), eq(userCompany.userId, user.id)));
@@ -235,7 +237,83 @@ export class AuthService {
 
   private async createSession(user: User, requestedCompanyId: string | undefined, meta: ClientMeta): Promise<Session> {
     const companyId = await this.resolveCompany(user, requestedCompanyId, requestedCompanyId !== undefined);
-    return this.db.system(async () => (await this.issue(user, companyId, meta, newId())).session);
+    const known = await this.db.system(() => this.knownDevice(user.id, meta.userAgent));
+    const session = await this.db.system(async () => (await this.issue(user, companyId, meta, newId())).session);
+    if (!known) await this.alertNewDevice(user, companyId, meta).catch(() => undefined);
+    return session;
+  }
+
+  /** True when the user signed in from the same kind of device in the last 180 days, or never signed in before. */
+  private async knownDevice(userId: string, ua: string | undefined): Promise<boolean> {
+    const rows = await this.db.q.selectDistinct({ ua: refreshToken.userAgent }).from(refreshToken)
+      .where(and(eq(refreshToken.userId, userId), sql`${refreshToken.createdAt} > now() - interval '180 days'`)).limit(200);
+    if (!rows.length) return true;
+    const label = deviceLabel(ua);
+    return rows.some((r) => deviceLabel(r.ua) === label);
+  }
+
+  /** Sign-in from a new kind of device: e-mail and in-app notice, so a stolen password is noticed. */
+  private async alertNewDevice(user: User, companyId: string | null, meta: ClientMeta): Promise<void> {
+    const device = deviceLabel(meta.userAgent);
+    const when = new Date().toLocaleString('es-EC', { timeZone: 'America/Guayaquil' });
+    const body = `Se inició sesión desde ${device}${meta.ip ? ` (IP ${meta.ip})` : ''} el ${when}. Si no fue usted, cambie su contraseña y cierre esa sesión en Mi cuenta.`;
+    if (companyId) {
+      await this.db.runIsolated(systemContext('auth'), () => this.db.q.insert(notification).values({
+        id: newId(), companyId, userId: user.id, kind: 'security.new_device', title: 'Nuevo inicio de sesión', body, link: '/account',
+      }).then(() => undefined));
+    }
+    await this.mail.send({ to: user.email, subject: 'Nuevo inicio de sesión en su cuenta', text: body, html: `<p>${escapeHtml(body)}</p>` });
+  }
+
+  /** Open sessions of the current user (one per sign-in; refreshing keeps the same session). */
+  async sessions(currentRawToken: string | undefined) {
+    const userId = this.requireUserId();
+    const current = currentRawToken ? sha256(currentRawToken) : null;
+    return this.db.system(async () => {
+      const rows = await this.db.q.select().from(refreshToken)
+        .where(and(eq(refreshToken.userId, userId), isNull(refreshToken.revokedAt), sql`${refreshToken.expiresAt} > now()`))
+        .orderBy(desc(refreshToken.createdAt));
+      const firsts = await this.db.q.select({ familyId: refreshToken.familyId, first: sql<string>`min(${refreshToken.createdAt})` }).from(refreshToken)
+        .where(eq(refreshToken.userId, userId)).groupBy(refreshToken.familyId);
+      const started = new Map(firsts.map((f) => [f.familyId, f.first]));
+      const seen = new Set<string>();
+      return rows.filter((r) => (seen.has(r.familyId) ? false : (seen.add(r.familyId), true))).map((r) => ({
+        id: r.familyId, device: deviceLabel(r.userAgent), ip: r.ip, lastUsedAt: r.createdAt, startedAt: started.get(r.familyId) ?? r.createdAt,
+        current: current !== null && r.tokenHash === current,
+      }));
+    });
+  }
+
+  async revokeSession(familyId: string): Promise<void> {
+    const userId = this.requireUserId();
+    await this.db.system(async () => {
+      const [row] = await this.db.q.select({ id: refreshToken.id }).from(refreshToken).where(and(eq(refreshToken.familyId, familyId), eq(refreshToken.userId, userId))).limit(1);
+      if (!row) throw new DomainError('NOT_FOUND', 'Sesión no encontrada', 'not_found');
+      await this.revokeFamily(familyId);
+    });
+  }
+
+  /** Signs out every other device of the current user; returns how many sessions were closed. */
+  async revokeOtherSessions(currentRawToken: string | undefined): Promise<number> {
+    const userId = this.requireUserId();
+    // without knowing which session is this one, "the others" would include it: refuse instead
+    if (!currentRawToken) throw new DomainError('SESSION_UNKNOWN', 'No se pudo identificar esta sesión; vuelva a ingresar e intente de nuevo', 'business_rule');
+    const current = sha256(currentRawToken);
+    return this.db.system(async () => {
+      const [mine] = await this.db.q.select({ familyId: refreshToken.familyId }).from(refreshToken).where(and(eq(refreshToken.tokenHash, current), eq(refreshToken.userId, userId)));
+      if (!mine) throw new DomainError('SESSION_UNKNOWN', 'No se pudo identificar esta sesión; vuelva a ingresar e intente de nuevo', 'business_rule');
+      const rows = await this.db.q.selectDistinct({ familyId: refreshToken.familyId }).from(refreshToken)
+        .where(and(eq(refreshToken.userId, userId), isNull(refreshToken.revokedAt), sql`${refreshToken.expiresAt} > now()`));
+      const others = rows.filter((r) => r.familyId !== mine.familyId);
+      for (const r of others) await this.revokeFamily(r.familyId);
+      return others.length;
+    });
+  }
+
+  async updateProfile(input: { fullName: string }): Promise<void> {
+    const userId = this.requireUserId();
+    await this.db.system(() => this.db.q.update(userAccount).set({ fullName: input.fullName.trim(), updatedAt: new Date().toISOString(), updatedBy: userId })
+      .where(eq(userAccount.id, userId)));
   }
 
   private async issue(user: User, companyId: string | null, meta: ClientMeta, familyId: string) {

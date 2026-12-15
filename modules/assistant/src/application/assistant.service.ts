@@ -1,8 +1,8 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { and, asc, desc, eq, isNull } from 'drizzle-orm';
+import { and, asc, desc, eq, isNotNull, isNull, ne } from 'drizzle-orm';
 import { coreTables, DbService, ModuleActivationService, ModuleRegistry, type RequestContext } from '@erp/core';
 import { DomainError, newId, notFound, todayIn } from '@erp/kernel';
-import { conversationTitle, DATA_NUDGE, looksLikeDataQuestion, manualContext, systemPrompt } from '../domain/prompt.js';
+import { conversationTitle, DATA_NUDGE, guardAnswer, leaksInternals, looksLikeDataQuestion, manualContext, otherCompanyMentioned, switchCompanyAnswer, systemPrompt } from '../domain/prompt.js';
 import { conversation, message, type SourceRecord, type ToolCallRecord } from '../infrastructure/schema.js';
 import { type ChatMessage, LlmUnavailableError, type ToolCall } from '../infrastructure/llm.js';
 import { KnowledgeService } from './knowledge.service.js';
@@ -11,6 +11,8 @@ import { ToolsService } from './tools.service.js';
 export type ChatStreamEvent =
   | { type: 'start'; conversationId: string; title: string }
   | { type: 'delta'; text: string }
+  /** the streamed text is replaced (the model's answer failed the check against the computed data) */
+  | { type: 'replace'; text: string }
   | { type: 'tool'; label: string }
   | { type: 'sources'; sources: SourceRecord[] }
   | { type: 'done'; messageId: string; durationMs: number; model: string | null }
@@ -81,8 +83,15 @@ export class AssistantService {
       const enabled = await this.activation.enabledModules(ctx.companyId!);
       const modules = this.registry.all.filter((m) => enabled.has(m.code) && m.kind !== 'localization' && m.code !== 'core').map((m) => m.label);
       const specs = this.knowledge.llm ? await this.tools.specs() : [];
+      // companies the user can open, to catch a question about another one
+      const others = await this.db.system(() => this.db.q.select({ legalName: coreTables.company.legalName, tradeName: coreTables.company.tradeName }).from(coreTables.company)
+        .leftJoin(coreTables.userCompany, and(eq(coreTables.userCompany.companyId, coreTables.company.id), eq(coreTables.userCompany.userId, ctx.userId!)))
+        .where(and(eq(coreTables.company.tenantId, ctx.tenantId!), ne(coreTables.company.id, ctx.companyId!),
+          ctx.isTenantAdmin ? undefined : isNotNull(coreTables.userCompany.userId))));
+      const current = { legalName: company?.legal ?? '', tradeName: company?.name ?? null };
+      const other = otherCompanyMentioned(input.message, current, others);
       return {
-        conv, specs,
+        conv, specs, otherCompany: other ? switchCompanyAnswer(current.tradeName ?? current.legalName, other) : null,
         history: historyForModel(history.reverse()),
         system: systemPrompt({ companyName: company?.name ?? company?.legal ?? 'la empresa', userName: user?.name ?? 'el usuario', today: todayIn(company?.tz ?? 'America/Guayaquil'), modules }),
       };
@@ -94,7 +103,10 @@ export class AssistantService {
     const sources: SourceRecord[] = [];
     const toolLog: ToolCallRecord[] = [];
     try {
-      if (!llm) {
+      if (prep.otherCompany) {
+        answer = prep.otherCompany;
+        emit({ type: 'delta', text: answer });
+      } else if (!llm) {
         const hits = await tx(() => this.knowledge.search(input.message, 3));
         answer = hits.length
           ? `El asistente de IA no está conectado a un modelo todavía. Estas secciones del manual pueden ayudarle:\n\n${hits.map((h) => `**${[h.title, h.heading].filter(Boolean).join(' › ')}**\n\n${h.content}`).join('\n\n---\n\n')}`
@@ -110,6 +122,7 @@ export class AssistantService {
         const messages: ChatMessage[] = [{ role: 'system', content: context ? `${prep.system}\n\n${context}` : prep.system }, ...prep.history, { role: 'user', content: input.message }];
         let usedTool = false;
         let nudged = false;
+        let computed: string | null = null;
         for (let round = 0; round <= MAX_TOOL_ROUNDS; round++) {
           const offerTools = round < MAX_TOOL_ROUNDS ? prep.specs : [];
           let text = '';
@@ -119,13 +132,17 @@ export class AssistantService {
             if (ev.type === 'text') { text += ev.delta; if (!calls.length && (usedTool || !dataQuestion || nudged)) emit({ type: 'delta', text: ev.delta }); }
             if (ev.type === 'tool_calls') calls = ev.calls;
           }
-          if (!calls.length && dataQuestion && !usedTool && !nudged && prep.specs.length > 1) {
+          if (!calls.length && !usedTool && !nudged && prep.specs.length > 1 && (dataQuestion || leaksInternals(text))) {
+            // answered a data question from memory, or explained how to query instead of querying: once, push it to the tools
+            if (!dataQuestion) emit({ type: 'replace', text: '' });
             nudged = true;
             messages.push({ role: 'assistant', content: text }, { role: 'user', content: DATA_NUDGE });
             continue;
           }
           if (!calls.length) {
             answer = text;
+            const fixed = guardAnswer(text, computed);
+            if (fixed !== null) { answer = fixed; emit({ type: 'replace', text: fixed }); }
             if (!usedTool) for (const h of hits.slice(0, 2)) sources.push({ kind: h.source.startsWith('note:') ? 'note' : 'manual', label: [h.title, h.heading].filter(Boolean).join(' › '), ref: h.source });
             break;
           }
@@ -133,6 +150,7 @@ export class AssistantService {
           messages.push({ role: 'assistant', content: text, toolCalls: calls });
           for (const call of calls) {
             const out = await tx(() => this.tools.run(call.name, call.args));
+            if (out.answer) computed = out.answer;
             emit({ type: 'tool', label: out.label });
             toolLog.push({ name: call.name, args: call.args });
             for (const s of out.sources) if (!sources.some((x) => x.ref === s.ref && x.label === s.label)) sources.push(s);

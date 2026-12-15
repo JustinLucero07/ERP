@@ -1,4 +1,5 @@
 'use client';
+import { useState } from 'react';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { useTranslations } from 'next-intl';
 import { Button } from '@/components/ui/button';
@@ -47,5 +48,17 @@ export function AuditTimeline({ table, recordId }: { table?: string; recordId?: 
       </ol>
       {q.hasNextPage && <Button variant="secondary" size="sm" onClick={() => q.fetchNextPage()}>Ver cambios anteriores</Button>}
     </div>
+  );
+}
+
+/** Collapsible "Historial de cambios" for a record; loads only when opened, only for users who may read the audit log. */
+export function HistorySection({ table, recordId, can }: { table: string; recordId: string; can: boolean }) {
+  const [open, setOpen] = useState(false);
+  if (!can) return null;
+  return (
+    <details className="mt-4 rounded-lg border border-line" onToggle={(e) => setOpen((e.target as HTMLDetailsElement).open)}>
+      <summary className="cursor-pointer px-4 py-2.5 text-sm font-semibold text-ink-soft select-none hover:text-ink">Historial de cambios</summary>
+      {open && <div className="border-t border-line p-4"><AuditTimeline table={table} recordId={recordId} /></div>}
+    </details>
   );
 }

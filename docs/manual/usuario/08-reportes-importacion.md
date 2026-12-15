@@ -6,6 +6,14 @@ La página **Inicio** muestra indicadores y gráficos de los módulos activos qu
 cobrar vencidas, productos bajo mínimo, órdenes de producción en curso, citas del día, cobranza inmobiliaria… Cada tarjeta
 lleva a la lista correspondiente.
 
+- **Primeros pasos:** mientras la empresa se pone en marcha, arriba aparece la lista de lo que falta (firma electrónica,
+  primer producto, primera factura, cuenta bancaria, invitar al equipo, pasar a producción del SRI…), con su avance. Cada
+  paso lleva a su pantalla y se marca solo cuando está hecho. La **✕** la oculta.
+- **Personalizar:** ordene los indicadores arrastrándolos (o con las flechas ↑ ↓), cambie su tamaño (S, M, L) u ocúltelos;
+  los ocultos se recuperan abajo. **Restablecer** vuelve al orden original. Cada usuario tiene su propio inicio en cada
+  empresa.
+- **Gráficos con detalle:** en «Ventas de los últimos 12 meses», un clic en la barra de un mes abre las facturas de ese mes.
+
 ## Constructor de reportes
 
 **Reportes → Constructor de reportes:**

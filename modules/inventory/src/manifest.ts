@@ -12,8 +12,9 @@ import { InventoryCompanyCreated, InventoryModuleEnabled, InventorySetup, Notify
 import { StockEngine } from './application/stock-engine.service.js';
 import { InventoryPortToken } from './contracts/index.js';
 import { InventoryValueWidget, INVENTORY_DATASETS, LowStockWidget, OPENING_STOCK_COLUMNS, CountLinesImporter, OpeningStockImporter, PRODUCT_COLUMNS, ProductsImporter } from './insights.js';
+import { FirstProductStep, ProductSearch } from './experience.js';
 
-const providers = [CountLinesImporter, InventoryValueWidget, LowStockWidget, ProductsImporter, OpeningStockImporter, 
+const providers = [FirstProductStep, ProductSearch, CountLinesImporter, InventoryValueWidget, LowStockWidget, ProductsImporter, OpeningStockImporter, 
   InventorySettingsService, StockEngine, CatalogService, InventoryDocumentsService, InventoryQueriesService, InventoryPortService,
   InventorySetup, InventoryCompanyCreated, InventoryModuleEnabled, NotifyBelowMinimum,
 ];
@@ -62,6 +63,8 @@ export const inventoryManifest = defineModule({
       { event: 'inventory.stock.below_minimum', handler: NotifyBelowMinimum, mode: 'async' },
     ],
   },
+  checklist: [{ code: 'inventory.product', label: 'Cree su primer producto o servicio', description: 'O impórtelos desde Excel.', link: '/inventory/products?id=new', permission: 'inventory.product.write', order: 40, check: FirstProductStep }],
+  search: [{ code: 'inventory.products', label: 'Productos', permission: 'inventory.product.read', provider: ProductSearch }],
   permissions: [
     'inventory.product.read', 'inventory.product.write', 'inventory.config.manage', 'inventory.stock.read', 'inventory.valuation.read',
     'inventory.adjustment.read', 'inventory.adjustment.write', 'inventory.adjustment.post',

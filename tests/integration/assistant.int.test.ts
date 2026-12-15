@@ -14,7 +14,7 @@ async function ask(c: Client, baseUrl: string, message: string, conversationId?:
   const text = await res.text();
   return text.split('\n\n').filter((b) => b.startsWith('data: ')).map((b) => JSON.parse(b.slice(6)) as Ev);
 }
-const answerOf = (evs: Ev[]) => evs.filter((e) => e.type === 'delta').map((e) => e.text).join('');
+const answerOf = (evs: Ev[]) => evs.reduce((a, e) => (e.type === 'delta' ? a + e.text : e.type === 'replace' ? e.text : a), '');
 
 describe('Fase 9c — asistente con IA: manual, datos con los permisos del usuario, historial', () => {
   const llm = new FakeLlm();
@@ -73,12 +73,27 @@ describe('Fase 9c — asistente con IA: manual, datos con los permisos del usuar
     const evs = await ask(seller, x.api.baseUrl, 'Cuánto le vendí a cada cliente este año');
     const answer = answerOf(evs);
     expect(answer).toContain('Ferretería López');
-    expect(answer, answer).toContain('138.00'); // 12 × 10 + IVA 15 %
-    expect(evs.filter((e) => e.type === 'tool').map((e) => e.label)).toEqual(['Fuentes de datos', 'Ventas (detalle por producto)']);
+    expect(answer, answer).toContain('Ventas sin IVA: $120,00'); // 12 × 10, computed and labelled by the server
+    expect(answer, answer).toContain('Total facturado con IVA: $138,00');
+    expect(answer).toContain('1. Ferretería López');
+    expect(evs.filter((e) => e.type === 'tool').map((e) => e.label)).toEqual(['Ventas (detalle por producto)']);
     // a role without sales permissions gets no sales data even if the model asks for it
     const denied = answerOf(await ask(viewer, x.api.baseUrl, 'Cuánto vendí este año'));
-    expect(denied).toContain('no existe o no tiene permiso');
+    expect(denied).toMatch(/no tiene (acceso|permiso)/i);
     expect(denied).not.toContain('Ferretería');
+  });
+
+  it('lists the product catalog (services included), and replaces an answer that explains internals with the computed one', async () => {
+    const products = answerOf(await ask(x.admin, x.api.baseUrl, '¿Qué productos tengo?'));
+    expect(products).toMatch(/Productos — al \d{2}\/\d{2}\/\d{4}/);
+    expect(products).toContain('CEM · Cemento');
+    const evs = await ask(x.admin, x.api.baseUrl, 'Explícame las ventas de este año');
+    expect(evs.some((e) => e.type === 'replace')).toBe(true);
+    const answer = answerOf(evs);
+    expect(answer).not.toContain('sales.invoice_lines');
+    expect(answer).toContain('Total facturado con IVA: $138,00');
+    const conv = (await x.admin.get(`/assistant/conversations/${evs[0]!.conversationId}`)).body;
+    expect(conv.messages.at(-1).content).toContain('Total facturado con IVA: $138,00'); // the stored answer is the corrected one
   });
 
   it('uses the tools modules declare in their manifest (sales: customer balance), only with their permission', async () => {
@@ -94,14 +109,14 @@ describe('Fase 9c — asistente con IA: manual, datos con los permisos del usuar
     expect(list.map((c) => c.title)).toEqual(['¿Cuánto me debe López?', 'Cuánto le vendí a cada cliente este año', '¿Cómo emito una nota de débito?']);
     const conv = (await seller.get(`/assistant/conversations/${list[1]!.id}`)).body;
     expect(conv.messages.map((m: { role: string }) => m.role)).toEqual(['user', 'assistant']);
-    expect(conv.messages[1].toolCalls.map((t: { name: string }) => t.name)).toEqual(['fuentes_de_datos', 'consultar_datos']);
+    expect(conv.messages[1].toolCalls.map((t: { name: string }) => t.name)).toEqual(['consultar_datos']);
     expect((await viewer.get(`/assistant/conversations/${list[1]!.id}`)).status).toBe(404); // not shared between users
     // a follow-up keeps the history: the model receives the previous question and answer
     await ask(seller, x.api.baseUrl, 'Y el mes pasado', list[1]!.id);
-    const lastChat = llm.requests.filter((r) => r.path === '/api/chat').at(-3)!.body.messages as Array<{ role: string; content: string }>;
+    const lastChat = llm.requests.filter((r) => r.path === '/api/chat').at(-2)!.body.messages as Array<{ role: string; content: string }>;
     expect(lastChat.filter((m) => m.role === 'user').map((m) => m.content)).toEqual(['Cuánto le vendí a cada cliente este año', 'Y el mes pasado']);
     const [row] = await ownerQuery<{ n: number }>("select count(*)::int n from assistant.message where conversation_id = $1 and role = 'tool'", [list[1]!.id]);
-    expect(row!.n).toBe(4);
+    expect(row!.n).toBe(2);
   });
 
   it('company notes become knowledge for that company only', async () => {

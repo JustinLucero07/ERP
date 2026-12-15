@@ -5,6 +5,7 @@ import { createContext, type ReactNode, useCallback, useContext, useEffect, useS
 import { get, hasAccessToken, post, refreshSession, setAccessToken, setSessionLostHandler } from './api';
 import type { Me } from './types';
 import { can as canFn } from './utils';
+import { adoptTheme, applyBrand, type ThemeChoice } from './theme';
 
 interface SessionValue {
   me: Me;
@@ -51,6 +52,17 @@ export function SessionProvider({ children, fallback }: { children: ReactNode; f
     qc.clear();
     router.replace('/login');
   }, [qc, router]);
+
+  // the active company's brand color, and the theme saved in the user's preferences (another device may have changed it)
+  const brand = meQuery.data?.activeCompany?.brandColor ?? null;
+  useEffect(() => { applyBrand(brand); }, [brand]);
+  const userId = meQuery.data?.user.id;
+  useEffect(() => {
+    if (!userId) return;
+    get<{ value: ThemeChoice | null }>('/me/preferences/theme').then((p) => {
+      if (p.value) adoptTheme(p.value);
+    }).catch(() => undefined);
+  }, [userId]);
 
   if (!ready || !meQuery.data) return <>{fallback}</>;
   const me = meQuery.data;

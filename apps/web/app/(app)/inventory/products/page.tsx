@@ -1,6 +1,8 @@
 'use client';
+import { HistorySection } from '@/components/audit-timeline';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Plus, Search, X } from 'lucide-react';
+import { Download, Pencil, Plus, Search, X } from 'lucide-react';
+import { exportToExcel } from '@/components/list-tools';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
@@ -11,7 +13,7 @@ import { Button } from '@/components/ui/button';
 import { Checkbox, Field, Input, Select, Textarea } from '@/components/ui/field';
 import { Alert, Badge, EmptyState, PageHeader, Section, Spinner } from '@/components/ui/misc';
 import { Sheet } from '@/components/ui/sheet';
-import { DataTable } from '@/components/ui/table';
+import { type Column, DataTable } from '@/components/ui/table';
 import { useToast } from '@/components/ui/toast';
 import { get, patch, post } from '@/lib/api';
 import { fmtCost, fmtMoney, fmtQty } from '@/lib/format';
@@ -39,12 +41,24 @@ function ProductsPage() {
   const [q, setQ] = useState('');
   const [type, setType] = useState('');
   const [selected, setSelected] = useState<string | 'new' | null>(params.get('id'));
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const canEdit = can('inventory.product.write');
   const list = useInfiniteQuery({
     queryKey: ['products', q, type],
     queryFn: ({ pageParam }) => get<{ items: ProductRow[]; nextCursor: string | null }>('/inventory/products', { q, type, cursor: pageParam, limit: 50 }),
     initialPageParam: undefined as string | undefined, getNextPageParam: (l) => l.nextCursor ?? undefined,
   });
   const rows = list.data?.pages.flatMap((p) => p.items) ?? [];
+  const columns: Column<ProductRow>[] = [
+    { key: 'c', header: 'Código', cell: (p) => <span className="num font-medium">{p.code}</span>, className: 'w-32', exportAs: { value: (p) => p.code } },
+    { key: 'n', header: 'Nombre', cell: (p) => <>{p.name}{!p.isActive && <Badge className="ml-2">Inactivo</Badge>}</>, exportAs: { value: (p) => p.name } },
+    { key: 't', header: 'Tipo', cell: (p) => <>{t(`productType.${p.type}`)}{p.tracking !== 'none' && <Badge tone="primary" className="ml-2">{p.tracking === 'lot' ? 'Lotes' : 'Series'}</Badge>}</>, exportAs: { value: (p) => t(`productType.${p.type}`) } },
+    { key: 'u', header: 'Unidad', cell: (p) => p.baseUom, className: 'w-20', exportAs: { value: (p) => p.baseUom } },
+    { key: 's', header: 'Existencia', cell: (p) => (p.type === 'stockable' ? fmtQty(p.stock) : '—'), align: 'right', exportAs: { type: 'number', value: (p) => (p.type === 'stockable' ? Number(p.stock) : null) } },
+    { key: 'k', header: 'Último costo', cell: (p) => fmtCost(p.lastPurchaseCost), align: 'right', exportAs: { type: 'money', value: (p) => (p.lastPurchaseCost === null ? null : Number(p.lastPurchaseCost)) } },
+    { key: 'v', header: 'Precio de venta', cell: (p) => (canEdit ? <InlinePrice row={p} /> : fmtMoney(p.salePrice)), align: 'right', className: 'w-40',
+      exportAs: { type: 'money', value: (p) => (p.salePrice === null ? null : Number(p.salePrice)) } },
+  ];
   return (
     <>
       <PageHeader title="Productos" description="Bienes que se compran, almacenan o venden, servicios y kits. Cada producto tiene su unidad base; las compras pueden hacerse en otras unidades (cajas, sacos)."
@@ -57,19 +71,17 @@ function ProductsPage() {
         <Select aria-label="Tipo" className="w-48" value={type} onChange={(e) => setType(e.target.value)}>
           <option value="">Todos los tipos</option>{['stockable', 'consumable', 'service', 'kit'].map((x) => <option key={x} value={x}>{t(`productType.${x}`)}</option>)}
         </Select>
+        <span className="ml-auto flex items-center gap-2">
+          {picked.size > 0 && <button type="button" className="text-sm text-ink-soft hover:underline" onClick={() => setPicked(new Set())}>Quitar selección ({picked.size})</button>}
+          <Button size="sm" variant="secondary" onClick={() => void exportToExcel('Productos', columns, picked.size ? rows.filter((r) => picked.has(r.id)) : rows)}>
+            <Download className="size-4" />{picked.size ? `Exportar ${picked.size}` : 'Exportar'}
+          </Button>
+        </span>
       </div>
       {list.isLoading ? <Spinner /> : (
-        <DataTable rows={rows} onRowClick={(r) => setSelected(r.id)} selectedId={selected}
+        <DataTable rows={rows} onRowClick={(r) => setSelected(r.id)} selectedId={selected} selection={{ selected: picked, onChange: setPicked }}
           empty={<EmptyState title={q ? 'Sin resultados' : 'Aún no hay productos'}>Registre materias primas, envases, productos terminados o servicios.</EmptyState>}
-          columns={[
-            { key: 'c', header: 'Código', cell: (p) => <span className="num font-medium">{p.code}</span>, className: 'w-32' },
-            { key: 'n', header: 'Nombre', cell: (p) => <>{p.name}{!p.isActive && <Badge className="ml-2">Inactivo</Badge>}</> },
-            { key: 't', header: 'Tipo', cell: (p) => <>{t(`productType.${p.type}`)}{p.tracking !== 'none' && <Badge tone="primary" className="ml-2">{p.tracking === 'lot' ? 'Lotes' : 'Series'}</Badge>}</> },
-            { key: 'u', header: 'Unidad', cell: (p) => p.baseUom, className: 'w-20' },
-            { key: 's', header: 'Existencia', cell: (p) => (p.type === 'stockable' ? fmtQty(p.stock) : '—'), align: 'right' },
-            { key: 'k', header: 'Último costo', cell: (p) => fmtCost(p.lastPurchaseCost), align: 'right' },
-            { key: 'v', header: 'Precio de venta', cell: (p) => fmtMoney(p.salePrice), align: 'right' },
-          ]} />
+          columns={columns} />
       )}
       {list.hasNextPage && <Button variant="secondary" className="mt-3" onClick={() => list.fetchNextPage()}>Cargar más</Button>}
       {selected && <ProductSheet id={selected === 'new' ? null : selected} onClose={() => setSelected(null)} onCreated={setSelected} />}
@@ -78,6 +90,41 @@ function ProductsPage() {
 }
 
 export default function Page() { return <Suspense><ProductsPage /></Suspense>; }
+
+/** Sale price edited in place: click, type, Enter (Esc cancels). Saves only that field. */
+function InlinePrice({ row }: { row: ProductRow }) {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const [editing, setEditing] = useState(false);
+  const [value, setValue] = useState(row.salePrice ? Number(row.salePrice).toFixed(2) : '');
+  const [saving, setSaving] = useState(false);
+  const save = async () => {
+    const v = value.trim().replace(',', '.');
+    if (v !== '' && (!/^\d+(\.\d{1,6})?$/.test(v))) { toast('Escriba un precio válido, por ejemplo 12.50'); return; }
+    if ((v === '' ? null : Number(v)) === (row.salePrice === null ? null : Number(row.salePrice))) { setEditing(false); return; }
+    setSaving(true);
+    try {
+      await patch(`/inventory/products/${row.id}`, { salePrice: v === '' ? null : v });
+      await qc.invalidateQueries({ queryKey: ['products'] });
+      toast(`Precio de ${row.code} actualizado`);
+      setEditing(false);
+    } catch { toast('No se pudo guardar el precio'); } finally { setSaving(false); }
+  };
+  if (!editing) {
+    return (
+      <button type="button" onClick={(e) => { e.stopPropagation(); setEditing(true); }} title="Cambiar precio"
+        className="group num inline-flex items-center gap-1.5 rounded px-1.5 py-0.5 hover:bg-primary-wash">
+        <Pencil className="size-3 text-ink-faint opacity-0 group-hover:opacity-100" />{fmtMoney(row.salePrice)}
+      </button>
+    );
+  }
+  return (
+    <input autoFocus inputMode="decimal" aria-label={`Precio de venta de ${row.code}`} value={value} disabled={saving}
+      onClick={(e) => e.stopPropagation()} onChange={(e) => setValue(e.target.value)} onBlur={() => void save()}
+      onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Enter') void save(); if (e.key === 'Escape') { setValue(row.salePrice ? Number(row.salePrice).toFixed(2) : ''); setEditing(false); } }}
+      className="num h-7 w-28 rounded border border-primary bg-surface px-2 text-right outline-none ring-2 ring-primary/20" />
+  );
+}
 
 function ProductSheet({ id, onClose, onCreated }: { id: string | null; onClose(): void; onCreated(id: string): void }) {
   const t = useTranslations();
@@ -207,6 +254,7 @@ function ProductSheet({ id, onClose, onCreated }: { id: string | null; onClose()
           </Section>
         )}
       </fieldset>
+      {id && <HistorySection table="inventory.product" recordId={id} can={can('core.audit.read')} />}
     </Sheet>
   );
 }

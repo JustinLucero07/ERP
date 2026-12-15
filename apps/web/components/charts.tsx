@@ -1,5 +1,6 @@
 'use client';
-import { useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { useEffect, useRef, useState } from 'react';
 import { cn } from '@/lib/utils';
 
 export type ValueFormat = 'money' | 'number' | 'pct';
@@ -23,8 +24,9 @@ const niceMax = (v: number) => {
  * Single-series bar chart: one validated hue, thin bars with 4px rounded data-ends on a zero baseline, 2px gaps, a recessive grid,
  * hover tooltip with a hit area taller than the bar, and a visually hidden table with the same numbers.
  */
-export function BarChart({ points, format, title, height = 180, width = 600 }: { points: Array<{ label: string; value: number }>; format: ValueFormat; title: string; height?: number; width?: number }) {
+export function BarChart({ points, format, title, height = 180, width = 600 }: { points: Array<{ label: string; value: number; link?: string }>; format: ValueFormat; title: string; height?: number; width?: number }) {
   const [hover, setHover] = useState<number | null>(null);
+  const router = useRouter();
   if (!points.length || points.every((p) => !p.value)) return <p className="py-8 text-center text-sm text-ink-faint">Todavía no hay movimientos en este período</p>;
   const W = width, H = height, padL = 80, padB = 22, padT = 8;
   const max = niceMax(Math.max(...points.map((p) => p.value), 0));
@@ -56,7 +58,10 @@ export function BarChart({ points, format, title, height = 180, width = 600 }: {
             ? `M${x},${top + h} V${top + rr} Q${x},${top} ${x + rr},${top} H${x + bw - rr} Q${x + bw},${top} ${x + bw},${top + rr} V${top + h} Z`
             : `M${x},${top} V${top + h - rr} Q${x},${top + h} ${x + rr},${top + h} H${x + bw - rr} Q${x + bw},${top + h} ${x + bw},${top + h - rr} V${top} Z`;
           return (
-            <g key={p.label} onMouseEnter={() => setHover(i)} onFocus={() => setHover(i)} onBlur={() => setHover(null)} tabIndex={0} aria-label={`${shortLabel(p.label)}: ${formatValue(p.value, format)}`}>
+            <g key={p.label} onMouseEnter={() => setHover(i)} onFocus={() => setHover(i)} onBlur={() => setHover(null)} tabIndex={0}
+              aria-label={`${shortLabel(p.label)}: ${formatValue(p.value, format)}${p.link ? '. Enter para ver el detalle' : ''}`} role={p.link ? 'link' : undefined}
+              className={p.link ? 'cursor-pointer outline-none' : 'outline-none'} onClick={p.link ? () => router.push(p.link!) : undefined}
+              onKeyDown={p.link ? (e) => { if (e.key === 'Enter') router.push(p.link!); } : undefined}>
               <rect x={padL + i * slot} y={padT} width={slot} height={H - padT - padB} fill="transparent" />
               {h > 0 && <path d={d} fill="var(--color-chart)" opacity={hover === null || hover === i ? 1 : 0.55} />}
               {i % every === 0 && <text x={x + bw / 2} y={H - 6} textAnchor="middle" className="fill-ink-faint" fontSize={11}>{shortLabel(p.label)}</text>}
@@ -69,6 +74,7 @@ export function BarChart({ points, format, title, height = 180, width = 600 }: {
         <div className="pointer-events-none absolute top-0 rounded-md border border-line bg-surface px-2 py-1 text-sm shadow-md"
           style={{ left: `${((padL + hover * slot + slot / 2) / W) * 100}%`, transform: 'translateX(-50%)' }}>
           <span className="text-ink-soft">{shortLabel(points[hover]!.label)}</span> <span className="num font-medium text-ink">{formatValue(points[hover]!.value, format)}</span>
+          {points[hover]!.link && <span className="block text-xs text-primary">Clic para ver el detalle</span>}
         </div>
       )}
       <table className="sr-only"><caption>{title}</caption><tbody>{points.map((p) => <tr key={p.label}><th>{p.label}</th><td>{formatValue(p.value, format)}</td></tr>)}</tbody></table>
@@ -81,7 +87,7 @@ export function Kpi({ value, previous, format, caption }: { value: number | null
   const delta = previous !== undefined && previous !== null && previous !== 0 && value !== null ? ((value - previous) / Math.abs(previous)) * 100 : null;
   return (
     <div className="flex flex-col gap-1">
-      <span className="num text-3xl font-semibold tracking-tight text-ink">{formatValue(value, format)}</span>
+      <span className="num text-3xl font-semibold tracking-tight text-ink">{formatValue(useCountUp(value), format)}</span>
       {delta !== null && (
         <span className={cn('text-sm', delta >= 0 ? 'text-ok' : 'text-danger')}>
           {delta >= 0 ? '▲' : '▼'} {new Intl.NumberFormat('es-EC', { maximumFractionDigits: 1 }).format(Math.abs(delta))} % {delta >= 0 ? 'más' : 'menos'} que el período anterior
@@ -90,4 +96,24 @@ export function Kpi({ value, previous, format, caption }: { value: number | null
       {caption && <span className="text-sm text-ink-soft">{caption}</span>}
     </div>
   );
+}
+
+/** Number that rolls up to its value once (500 ms, ease-out); immediate with "reduce motion". */
+export function useCountUp(value: number | null): number | null {
+  const [shown, setShown] = useState<number | null>(value === null ? null : 0);
+  const from = useRef(0);
+  useEffect(() => {
+    if (value === null || typeof window === 'undefined' || window.matchMedia('(prefers-reduced-motion: reduce)').matches) { setShown(value); return; }
+    const start = performance.now(); const a = from.current; const b = value;
+    let raf = 0;
+    const step = (t: number) => {
+      const k = Math.min(1, (t - start) / 500);
+      const e = 1 - (1 - k) ** 3;
+      setShown(k < 1 ? a + (b - a) * e : b);
+      if (k < 1) raf = requestAnimationFrame(step); else from.current = b;
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [value]);
+  return shown;
 }

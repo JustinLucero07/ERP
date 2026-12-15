@@ -19,6 +19,12 @@ export const MANUFACTURING_DATASETS: DatasetDef[] = [{
     { key: 'overhead', label: 'Indirectos', type: 'money', aggregate: 'sum' }, { key: 'totalCost', label: 'Costo total', type: 'money', aggregate: 'sum' },
     { key: 'unitCost', label: 'Costo unitario', type: 'money', aggregate: 'avg' },
   ],
+  assistant: {
+    topic: 'produccion', description: 'Órdenes de producción: cantidades producidas, rendimiento y costos por producto o estado.',
+    measures: [{ field: 'actualQty', label: 'Unidades producidas' }, { field: 'plannedQty', label: 'Unidades planificadas' }, { field: 'totalCost', label: 'Costo total' }],
+    documents: { field: 'number', label: 'órdenes' },
+    groups: { producto: 'product', estado: 'status', mes: 'date' }, search: ['product', 'productCode', 'number', 'lot', 'status'],
+  },
 }];
 
 @Injectable()

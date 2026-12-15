@@ -15,6 +15,12 @@ export const PURCHASING_DATASETS: DatasetDef[] = [{
     { key: 'category', label: 'Categoría', type: 'text' }, { key: 'qty', label: 'Cantidad', type: 'number', aggregate: 'sum' }, { key: 'unitPrice', label: 'Precio unitario', type: 'money', aggregate: 'avg' },
     { key: 'subtotal', label: 'Subtotal', type: 'money', aggregate: 'sum' }, { key: 'tax', label: 'Impuestos', type: 'money', aggregate: 'sum' }, { key: 'total', label: 'Total', type: 'money', aggregate: 'sum' },
   ],
+  assistant: {
+    topic: 'compras', description: 'Compras a proveedores (facturas de proveedor): cuánto se compró, a quién, qué productos, por mes.',
+    measures: [{ field: 'subtotal', label: 'Compras sin IVA' }, { field: 'tax', label: 'IVA' }, { field: 'total', label: 'Total con IVA' }, { field: 'qty', label: 'Unidades compradas' }],
+    documents: { field: 'number', label: 'facturas de proveedor' },
+    groups: { proveedor: 'supplier', producto: 'description', categoria: 'category', mes: 'date' }, search: ['supplier', 'supplierId', 'description', 'productCode', 'number'],
+  },
 }];
 
 @Injectable()

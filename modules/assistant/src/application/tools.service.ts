@@ -1,17 +1,18 @@
 import { Injectable } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
-import { DbService, ModuleActivationService, ModuleRegistry, PermissionService, PortRegistryService } from '@erp/core';
+import { companyToday, DbService, ModuleActivationService, ModuleRegistry, PermissionService, PortRegistryService } from '@erp/core';
 import { DomainError } from '@erp/kernel';
 import type { AssistantToolDef, AssistantToolHandler } from '@erp/module-sdk';
-import { type ReportDatasetInfo, type ReportPeriod, type ReportQuery, ReportingPortToken } from '@erp/reporting/contracts';
+import { type ReportQuery, ReportingPortToken } from '@erp/reporting/contracts';
+import { documentsKey, norm, PERIODS, resolveGroup, resolvePeriod, resolveTopic, summarize, type Topic, topicMeasures, topicsFrom } from '../domain/data-topics.js';
 import type { SourceRecord } from '../infrastructure/schema.js';
 import type { ToolSpec } from '../infrastructure/llm.js';
 import { KnowledgeService } from './knowledge.service.js';
 
-const PERIODS: ReportPeriod[] = ['today', 'this_week', 'this_month', 'last_month', 'this_quarter', 'this_year', 'last_year', 'last_7_days', 'last_30_days'];
 const MAX_RESULT = 6000;
 
-export interface ToolOutcome { content: string; sources: SourceRecord[]; label: string }
+/** `answer`: the summary written by the server for data tools; the assistant falls back to it if the model garbles it. */
+export interface ToolOutcome { content: string; sources: SourceRecord[]; label: string; answer?: string }
 
 /**
  * The tools the model may call. All are read-only and run with the chatting user's company and permissions:
@@ -46,25 +47,22 @@ export class ToolsService {
       name: 'buscar_en_manual', description: 'Busca en el manual del sistema cómo hacer una tarea o qué significa una opción. Úsala para cualquier pregunta de uso del ERP.',
       parameters: { type: 'object', properties: { pregunta: { type: 'string', description: 'Lo que se quiere saber, en pocas palabras' } }, required: ['pregunta'] },
     }];
-    if (await this.reporting()) {
+    const topics = await this.topics();
+    if (topics.length) {
       specs.push({
-        name: 'fuentes_de_datos', description: 'Lista las fuentes de datos de la empresa que el usuario puede consultar, con sus campos. Úsala antes de consultar_datos.',
-        parameters: { type: 'object', properties: {}, required: [] },
-      }, {
         name: 'consultar_datos',
-        description: 'Consulta una fuente de datos: totales agrupados (por cliente, producto, mes…) o el detalle de registros. Devuelve filas reales de la empresa.',
+        description: `Consulta cifras reales de la empresa y devuelve un resumen ya calculado. Temas: ${topics.map((t) => `«${t.name}»: ${t.description}`).join(' ')}`,
         parameters: {
-          type: 'object', required: ['fuente'],
+          type: 'object', required: ['tema'],
           properties: {
-            fuente: { type: 'string', description: 'Código de la fuente (de fuentes_de_datos)' },
-            periodo: { type: 'string', enum: PERIODS, description: 'Período relativo a hoy sobre la fecha principal de la fuente' },
-            agrupar_por: { type: 'string', description: 'Campo por el que agrupar (opcional)' },
-            por_mes: { type: 'boolean', description: 'Agrupar además por mes de la fecha principal' },
-            medida: { type: 'string', enum: ['sum', 'count', 'avg', 'max', 'min'], description: 'Cálculo sobre campo_medida (por defecto sum)' },
-            campo_medida: { type: 'string', description: 'Campo numérico a sumar. Para «cuántos/unidades» use el campo de cantidad (qty); para dinero, el total o valor. Si se omite se devuelven cantidad y valor' },
-            filtro_campo: { type: 'string', description: 'Campo a filtrar (opcional)' },
-            filtro_valor: { type: 'string', description: 'Valor del filtro; en textos busca coincidencias parciales' },
-            limite: { type: 'number', description: 'Máximo de filas (por defecto 15, máximo 50)' },
+            tema: { type: 'string', enum: topics.map((t) => t.name), description: 'Tema a consultar' },
+            periodo: { type: 'string', enum: [...PERIODS], description: 'Período relativo a hoy. Por defecto: este_anio (los saldos, existencias y productos son al día de hoy)' },
+            mes: { type: 'string', description: 'Un mes concreto, por ejemplo «noviembre» o «2026-11» (en lugar de periodo)' },
+            desde: { type: 'string', description: 'Fecha inicial AAAA-MM-DD (opcional)' },
+            hasta: { type: 'string', description: 'Fecha final AAAA-MM-DD (opcional)' },
+            agrupar_por: { type: 'string', description: `Desglose opcional. Opciones por tema: ${topics.filter((t) => Object.keys(t.groups).length).map((t) => `${t.name}: ${Object.keys(t.groups).join(', ')}`).join('; ')}` },
+            buscar: { type: 'string', description: 'Texto para filtrar: nombre de cliente, proveedor, producto, empleado, número de factura…' },
+            limite: { type: 'number', description: 'Máximo de filas del desglose o la lista (por defecto 15, máximo 40)' },
           },
         },
       });
@@ -85,8 +83,7 @@ export class ToolsService {
     try {
       switch (name) {
         case 'buscar_en_manual': return await this.searchManual(String(args.pregunta ?? args.query ?? ''));
-        case 'fuentes_de_datos': return await this.datasets();
-        case 'consultar_datos': return await this.query(args);
+        case 'consultar_datos': return await this.consult(args);
         default: return await this.moduleTool(name, args);
       }
     } catch (e) {
@@ -105,26 +102,72 @@ export class ToolsService {
     };
   }
 
-  private async datasets(): Promise<ToolOutcome> {
+  private async topics(): Promise<Topic[]> {
     const rep = await this.reporting();
-    if (!rep) return { content: JSON.stringify({ error: 'El módulo de reportes no está disponible' }), sources: [], label: 'Fuentes de datos' };
-    const list = (await rep.datasets()).map((d) => ({
-      fuente: d.code, nombre: d.label, descripcion: d.description, fecha: d.dateField ?? null,
-      campos: d.fields.map((f) => `${f.key} (${f.label}, ${f.type})`).join('; '),
-    }));
-    return { content: clip(JSON.stringify(list)), sources: [], label: 'Fuentes de datos' };
+    return rep ? topicsFrom(await rep.datasets()) : [];
   }
 
-  private async query(a: Record<string, unknown>): Promise<ToolOutcome> {
+  /**
+   * The data tool: the model picks topic, period, grouping and search text; the figures and the written summary are
+   * computed here through the reporting port (which checks the dataset's permission and the company's row security).
+   */
+  private async consult(a: Record<string, unknown>): Promise<ToolOutcome> {
     const rep = await this.reporting();
-    if (!rep) return { content: JSON.stringify({ error: 'El módulo de reportes no está disponible' }), sources: [], label: 'Datos' };
-    const ds = (await rep.datasets()).find((d) => d.code === a.fuente);
-    if (!ds) return { content: JSON.stringify({ error: `La fuente ${String(a.fuente)} no existe o no tiene permiso; use fuentes_de_datos` }), sources: [], label: 'Datos' };
-    const q = buildQuery(ds, a);
-    const r = await rep.run(q, 50);
+    const topics = await this.topics();
+    const fail = (error: string) => ({ content: JSON.stringify({ error }), sources: [], label: 'Datos' });
+    if (!rep || !topics.length) return fail('No tiene permiso para consultar datos de la empresa.');
+    const t = resolveTopic(topics, a.tema);
+    if (!t) return fail(`No tiene acceso al tema «${String(a.tema ?? '')}» o no existe. Temas disponibles: ${topics.map((x) => x.name).join(', ')}.`);
+    const today = await companyToday(this.db);
+    const period = resolvePeriod(a, today, t.snapshot);
+    if (period && 'error' in period) return fail(period.error);
+    const filters: ReportQuery['filters'] = period && t.dateField ? [{ field: t.dateField, op: 'between', value: period.from, value2: period.to }] : [];
+    const measures = topicMeasures(t);
+    const totalsOf = async (extra: ReportQuery['filters']) => (await rep.run({ dataset: t.dataset, columns: [], filters: [...filters, ...extra], groupBy: [], measures, totalsOnly: true }, 1)).rows[0] ?? {};
+
+    // search text: the first searchable field with matches (customer before product before number…)
+    let search: { text: string; field: string } | null = null;
+    let totals: Record<string, unknown> | undefined;
+    const text = typeof a.buscar === 'string' ? a.buscar.trim() : '';
+    if (text && !(t.name.includes(norm(text)) || norm(text) === 'todos' || norm(text) === 'todo')) {
+      for (const field of t.search) {
+        const r = await totalsOf([{ field, op: 'contains', value: text }]);
+        if (Number(r.count ?? 0) > 0) { search = { text, field }; totals = r; filters.push({ field, op: 'contains', value: text }); break; }
+      }
+      if (!search) {
+        const answer = summarize({ topic: t, period, today, search: { text, field: t.search[0] ?? '' }, totals: { count: 0 } });
+        return this.dataOutcome(t, answer);
+      }
+    }
+    totals ??= await totalsOf([]);
+    const limit = Math.min(Math.max(Number(a.limite) || 15, 1), 40);
+    let group: Parameters<typeof summarize>[0]['group'] = null;
+    let list: Parameters<typeof summarize>[0]['list'] = null;
+    const groupBy = a.agrupar_por !== undefined && a.agrupar_por !== null && a.agrupar_por !== '' ? a.agrupar_por : t.defaultGroup;
+    if (groupBy && Number(totals.count ?? 0) > 0) {
+      const g = resolveGroup(t, groupBy);
+      if (!g && norm(groupBy) !== 'nada' && norm(groupBy) !== 'ninguno') {
+        return fail(`No se puede desglosar ${t.name} por «${String(groupBy)}». Opciones: ${Object.keys(t.groups).join(', ') || 'ninguna'}.`);
+      }
+      if (g) {
+        const date = t.fields.find((f) => f.key === g.field)?.type === 'date';
+        const main = t.measures[0];
+        const sortKey = date ? `${g.field}_month` : main ? `sum_${main.field}` : documentsKey(t);
+        const r = await rep.run({ dataset: t.dataset, columns: [], filters, groupBy: [{ field: g.field, ...(date ? { bucket: 'month' as const } : {}) }], measures, sort: [{ key: sortKey, dir: date ? 'asc' : 'desc' }], limit: limit + 1 }, limit + 1);
+        group = { name: g.name, field: g.field, date, rows: r.rows.slice(0, limit), more: r.rows.length > limit };
+      }
+    }
+    if (!group && t.list.length && Number(totals.count ?? 0) > 0) {
+      const r = await rep.run({ dataset: t.dataset, columns: t.list, filters, groupBy: [], measures: [], sort: [{ key: t.list[0]!, dir: 'asc' }], limit: limit + 1 }, limit + 1);
+      list = { rows: r.rows.slice(0, limit), more: r.rows.length > limit };
+    }
+    return this.dataOutcome(t, summarize({ topic: t, period, today, search, totals, group, list }));
+  }
+
+  private dataOutcome(t: Topic, answer: string): ToolOutcome {
     return {
-      content: clip(JSON.stringify({ fuente: ds.label, columnas: r.columns.map((c) => c.label), filas: r.rows, totales: r.totals, truncado: r.truncated })),
-      sources: [{ kind: 'data', label: ds.label, ref: ds.code }], label: ds.label,
+      content: clip(JSON.stringify({ respuesta: answer, instrucciones: 'Responde al usuario con este resumen tal cual (puedes añadir una frase breve). No cambies, sumes ni recalcules las cifras.' })),
+      sources: [{ kind: 'data', label: t.label, ref: t.dataset }], label: t.label, answer,
     };
   }
 
@@ -135,37 +178,6 @@ export class ToolsService {
     const label = def.description.split(/[.:]/)[0]!.trim();
     return { content: clip(JSON.stringify(await handler.run(args))), sources: [{ kind: 'data', label, ref: def.code }], label };
   }
-}
-
-/** Turns the model's simple arguments into a report query (whitelisted fields only; reporting validates again). */
-export function buildQuery(ds: ReportDatasetInfo, a: Record<string, unknown>): ReportQuery {
-  const field = (k: unknown) => (typeof k === 'string' ? ds.fields.find((f) => f.key === k || f.label.toLowerCase() === k.toLowerCase()) : undefined);
-  const numeric = ds.fields.filter((f) => f.type === 'money' || f.type === 'number');
-  const limit = Math.min(Math.max(Number(a.limite) || 15, 1), 50);
-  const filters: ReportQuery['filters'] = [];
-  if (typeof a.periodo === 'string' && PERIODS.includes(a.periodo as ReportPeriod) && ds.dateField) filters.push({ field: ds.dateField, op: 'period', value: a.periodo });
-  const ff = field(a.filtro_campo);
-  if (ff && a.filtro_valor !== undefined && a.filtro_valor !== '') filters.push({ field: ff.key, op: ff.type === 'text' ? 'contains' : 'eq', value: a.filtro_valor });
-  const group = field(a.agrupar_por);
-  const byMonth = a.por_mes === true && ds.dateField;
-  if (group || byMonth) {
-    const fn = (['sum', 'count', 'avg', 'max', 'min'] as const).find((x) => x === a.medida) ?? 'sum';
-    // without an explicit field: the document amount (never a per-unit price or average cost) plus the quantity, if any
-    const perUnit = (k: string) => /price|avg|unit|rate|pct/i.test(k);
-    const money = ['total', 'value', 'subtotal', 'amount', 'balance', 'net'].map((k) => numeric.find((f) => f.key === k)).find(Boolean)
-      ?? numeric.find((f) => f.type === 'money' && !perUnit(f.key));
-    const quantity = numeric.find((f) => f.type === 'number' && /^(qty|quantity|cantidad)$/i.test(f.key));
-    const explicit = field(a.campo_medida);
-    let measures: ReportQuery['measures'];
-    if (fn === 'count') measures = [{ field: (group ?? ds.fields[0]!).key, fn: 'count' }];
-    else if (explicit) measures = [{ field: explicit.key, fn }];
-    else measures = [money, quantity].filter((f): f is NonNullable<typeof f> => Boolean(f)).map((f) => ({ field: f.key, fn }));
-    if (!measures.length) measures = [{ field: (group ?? ds.fields[0]!).key, fn: 'count' }];
-    const groupBy = [...(byMonth ? [{ field: ds.dateField!, bucket: 'month' as const }] : []), ...(group ? [{ field: group.key }] : [])];
-    const sortKey = measures[0]!.fn === 'count' ? 'count' : `${measures[0]!.fn}_${measures[0]!.field}`;
-    return { dataset: ds.code, columns: [], filters, groupBy, measures, sort: byMonth && !group ? undefined : [{ key: sortKey, dir: 'desc' }], limit };
-  }
-  return { dataset: ds.code, columns: ds.fields.slice(0, 8).map((f) => f.key), filters, groupBy: [], measures: [], limit };
 }
 
 const clip = (s: string) => (s.length > MAX_RESULT ? `${s.slice(0, MAX_RESULT)}… (resultado recortado)` : s);

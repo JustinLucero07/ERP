@@ -9,11 +9,12 @@ import { PayablesService } from './application/payables.service.js';
 import { ReceiptsService } from './application/receipts.service.js';
 import { PurchasingCompanyCreated, PurchasingModuleEnabled, PurchasingSetup, SupplierProfiles } from './application/setup.handlers.js';
 import { PayablesDueWidget, PURCHASING_DATASETS } from './insights.js';
+import { FirstPurchaseStep, SupplierInvoiceSearch } from './experience.js';
 
 import { PurchasingDataService } from './application/purchasing-data.service.js';
 import { PurchasingDataPortToken } from './contracts/index.js';
 
-const providers = [PayablesDueWidget, PurchasingDataService, PurchasingCommon, OrdersService, ReceiptsService, PayablesService, PurchasingSetup, PurchasingCompanyCreated, PurchasingModuleEnabled, SupplierProfiles];
+const providers = [FirstPurchaseStep, SupplierInvoiceSearch, PayablesDueWidget, PurchasingDataService, PurchasingCommon, OrdersService, ReceiptsService, PayablesService, PurchasingSetup, PurchasingCompanyCreated, PurchasingModuleEnabled, SupplierProfiles];
 
 @Module({ imports: [CoreModule], controllers: [PurchasingController], providers, exports: providers })
 export class PurchasingModule {}
@@ -47,6 +48,8 @@ export const purchasingManifest = defineModule({
       { event: 'core.module.enabled', handler: PurchasingModuleEnabled, mode: 'sync' },
     ],
   },
+  checklist: [{ code: 'purchasing.invoice', label: 'Registre su primera compra', link: '/purchasing/invoices?id=new', permission: 'purchasing.invoice.write', order: 70, check: FirstPurchaseStep }],
+  search: [{ code: 'purchasing.invoices', label: 'Facturas de proveedor', permission: 'purchasing.invoice.read', provider: SupplierInvoiceSearch }],
   permissions: [
     'purchasing.request.read', 'purchasing.request.write', 'purchasing.request.approve',
     'purchasing.order.read', 'purchasing.order.write', 'purchasing.order.approve',

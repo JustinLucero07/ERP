@@ -19,6 +19,7 @@ import {
 import { EcTaxIdValidator } from './ec-tax-id.validator.js';
 import { SeedEcuadorCompanyHandler } from './seed-company.handler.js';
 import { EcSettings } from './settings.js';
+import { EcProductionStep, EcSignatureStep } from './experience.js';
 
 const handlers = [EcRegisterInvoice, EcRegisterCreditNote, EcRegisterDebitNote, EcRegisterWithholding, EcInvoiceVoided, EcDebitNoteVoided, EcSupplierInvoiceVoided,
   EcSendInvoice, EcSendCreditNote, EcSendDebitNote, EcSendWithholding, EcRegisterPurchaseSettlement, EcSendPurchaseSettlement, EcSendWaybill];
@@ -26,7 +27,7 @@ const handlers = [EcRegisterInvoice, EcRegisterCreditNote, EcRegisterDebitNote, 
 @Module({
   imports: [CoreModule],
   controllers: [EcController],
-  providers: [EcTaxIdValidator, EcChartOfAccounts, EcPayrollRules, SeedEcuadorCompanyHandler, EcContext, CertificatesService, EdocumentsService, WaybillsService, FilingsService, ...handlers],
+  providers: [EcTaxIdValidator, EcChartOfAccounts, EcPayrollRules, SeedEcuadorCompanyHandler, EcContext, CertificatesService, EdocumentsService, WaybillsService, FilingsService, EcSignatureStep, EcProductionStep, ...handlers],
   exports: [EdocumentsService],
 })
 export class EcuadorLocalizationModule {}
@@ -64,6 +65,12 @@ export const ecuadorManifest = defineModule({
       { event: 'ec.waybill.issued', handler: EcSendWaybill, mode: 'async' },
     ],
   },
+  checklist: [
+    { code: 'ec.signature', label: 'Suba su firma electrónica', description: 'El archivo .p12 y su clave, para firmar facturas, retenciones y demás comprobantes.', link: '/ec/settings',
+      permission: 'ec.certificate.manage', order: 20, check: EcSignatureStep },
+    { code: 'ec.production', label: 'Pase al ambiente de producción del SRI', description: 'Cuando las pruebas salgan bien: solo en producción los comprobantes tienen validez.', link: '/ec/settings',
+      permission: 'ec.certificate.manage', order: 90, check: EcProductionStep },
+  ],
   permissions: ['ec.document.read', 'ec.document.manage', 'ec.certificate.manage', 'ec.waybill.read', 'ec.waybill.write', 'ec.filing.read'],
   menus: [{
     id: 'ec', label: 'menu.einvoicing', icon: 'einvoicing', children: [

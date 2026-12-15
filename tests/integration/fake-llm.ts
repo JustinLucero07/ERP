@@ -4,7 +4,7 @@ import { createServer, type Server } from 'node:http';
  * Deterministic stand-in for an Ollama server (native /api/chat with tools, /api/embed), so the assistant's whole
  * flow — tool calls, permissions, streaming, history — is tested without a real model:
  *   question with "cómo" → buscar_en_manual → answers from the manual;
- *   any other question → fuentes_de_datos → consultar_datos(sales.invoice_lines by customer, this year) → answers with the data.
+ *   any other question → consultar_datos(ventas by customer, this year) → answers with the data.
  */
 export class FakeLlm {
   private server?: Server;
@@ -33,13 +33,15 @@ export class FakeLlm {
         if (last.role === 'user') {
           if (/c[oó]mo/i.test(last.content)) call('buscar_en_manual', { pregunta: last.content });
           else if (/debe/i.test(last.content) && (body.tools as Array<{ function: { name: string } }>).some((t) => t.function.name === 'sales__customer_balance')) call('sales__customer_balance', { cliente: 'lópez' });
-          else call('fuentes_de_datos', {});
+          else if (/productos/i.test(last.content)) call('consultar_datos', { tema: 'productos' });
+          else call('consultar_datos', { tema: 'ventas', periodo: 'este_anio', agrupar_por: 'cliente' });
         } else if (last.role === 'tool' && last.tool_name === 'buscar_en_manual') {
           say(`Según el manual: ${last.content.slice(0, 120)}`);
-        } else if (last.role === 'tool' && last.tool_name === 'fuentes_de_datos') {
-          call('consultar_datos', { fuente: 'sales.invoice_lines', periodo: 'this_year', agrupar_por: 'customer' });
+        } else if (/explícame/i.test(msgs.filter((m) => m.role === 'user').at(-1)!.content)) {
+          // a small model sometimes explains the query instead of answering: the server must replace it
+          say('Para obtener el total consulta la fuente `sales.invoice_lines` agrupando por mes y sumando el campo total.');
         } else {
-          say(`Datos: ${last.content.slice(0, 400)}`);
+          say(`Datos: ${last.content.slice(0, 700)}`);
         }
         line({ message: { role: 'assistant', content: '' }, done: true });
         res.end();

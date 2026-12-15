@@ -11,6 +11,25 @@ const fail = (path: string, message: string) => new DomainError('VALIDATION', me
 
 export const INVENTORY_DATASETS: DatasetDef[] = [
   {
+    code: 'inventory.products', label: 'Productos y servicios', description: 'Catálogo con tipo, categoría, unidad, precio de venta y existencia total', permission: 'inventory.product.read',
+    sql: `select p.code as "code", p.name as "product", case p.type when 'stockable' then 'Inventariable' when 'consumable' then 'Consumible' when 'service' then 'Servicio' else 'Kit' end as "type",
+      cat.name as "category", u.code as "uom", p.sale_price as "salePrice", p.last_purchase_cost as "lastCost", p.barcode as "barcode",
+      case when p.is_active then 'Activo' else 'Inactivo' end as "status", (select coalesce(sum(b.qty), 0) from inventory.stock_balance b where b.product_id = p.id) as "stock"
+      from inventory.product p join inventory.uom u on u.id = p.base_uom_id left join inventory.product_category cat on cat.id = p.category_id where p.deleted_at is null`,
+    fields: [
+      { key: 'code', label: 'Código', type: 'text' }, { key: 'product', label: 'Producto', type: 'text' }, { key: 'type', label: 'Tipo', type: 'text' },
+      { key: 'category', label: 'Categoría', type: 'text' }, { key: 'uom', label: 'Unidad', type: 'text' }, { key: 'salePrice', label: 'Precio de venta', type: 'money', aggregate: 'avg' },
+      { key: 'lastCost', label: 'Último costo', type: 'money', aggregate: 'avg' }, { key: 'barcode', label: 'Código de barras', type: 'text' }, { key: 'status', label: 'Estado', type: 'text' },
+      { key: 'stock', label: 'Existencia', type: 'number', aggregate: 'sum' },
+    ],
+    assistant: {
+      topic: 'productos', description: 'Catálogo de productos y servicios que la empresa tiene registrados (aunque no tengan existencias), con su precio de venta.',
+      measures: [], documents: { field: 'code', label: 'productos y servicios' },
+      groups: { tipo: 'type', categoria: 'category', estado: 'status' },
+      search: ['product', 'code', 'barcode', 'category', 'type'], snapshot: true, list: ['code', 'product', 'type', 'uom', 'salePrice', 'stock'],
+    },
+  },
+  {
     code: 'inventory.stock', label: 'Existencias valorizadas', description: 'Saldo por producto, bodega y lote con su valor al costo promedio', permission: 'inventory.valuation.read',
     sql: `select p.code as "code", p.name as "product", cat.name as "category", w.code as "warehouseCode", w.name as "warehouse", l.code as "lot", l.expiry_date as "expiry",
       b.qty as "qty", u.code as "uom", v.avg_cost as "avgCost", round(b.qty * coalesce(v.avg_cost, 0), 2) as "value"
@@ -23,6 +42,13 @@ export const INVENTORY_DATASETS: DatasetDef[] = [
       { key: 'expiry', label: 'Vencimiento', type: 'date' }, { key: 'qty', label: 'Cantidad', type: 'number', aggregate: 'sum' }, { key: 'uom', label: 'Unidad', type: 'text' },
       { key: 'avgCost', label: 'Costo promedio', type: 'money', aggregate: 'avg' }, { key: 'value', label: 'Valor', type: 'money', aggregate: 'sum' },
     ],
+    assistant: {
+      topic: 'existencias', description: 'Stock actual: unidades en bodega y su valor al costo (solo productos con saldo distinto de cero).',
+      measures: [{ field: 'value', label: 'Valor al costo' }, { field: 'qty', label: 'Cantidad', total: false }], row: ['qty', 'value'], defaultGroup: 'producto',
+      documents: { field: 'code', label: 'productos con existencia' },
+      groups: { producto: 'product', bodega: 'warehouse', categoria: 'category', lote: 'lot' },
+      search: ['product', 'code', 'warehouse', 'category', 'lot'], snapshot: true,
+    },
   },
   {
     code: 'inventory.moves', label: 'Kardex (movimientos de inventario)', description: 'Entradas y salidas con su costo y documento de origen', permission: 'inventory.valuation.read', dateField: 'date',
@@ -36,6 +62,12 @@ export const INVENTORY_DATASETS: DatasetDef[] = [
       { key: 'qty', label: 'Cantidad neta', type: 'number', aggregate: 'sum' }, { key: 'unitCost', label: 'Costo unitario', type: 'money', aggregate: 'avg' },
       { key: 'totalCost', label: 'Costo total', type: 'money', aggregate: 'sum' },
     ],
+    assistant: {
+      topic: 'kardex', description: 'Kardex: entradas y salidas de inventario por producto, bodega y tipo de movimiento.',
+      measures: [{ field: 'qtyIn', label: 'Unidades que entraron' }, { field: 'qtyOut', label: 'Unidades que salieron' }, { field: 'totalCost', label: 'Costo neto movido' }],
+      documents: { field: 'document', label: 'documentos' },
+      groups: { producto: 'product', bodega: 'warehouse', tipo: 'reason', mes: 'date' }, search: ['product', 'code', 'warehouse', 'document', 'reason'],
+    },
   },
 ];
 

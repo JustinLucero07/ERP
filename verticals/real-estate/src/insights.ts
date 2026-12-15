@@ -20,6 +20,13 @@ export const REAL_ESTATE_DATASETS: DatasetDef[] = [{
     { key: 'interest', label: 'Intereses', type: 'money', aggregate: 'sum' }, { key: 'status', label: 'Estado', type: 'text' }, { key: 'invoice', label: 'Factura', type: 'text' },
     { key: 'lateFee', label: 'Mora', type: 'money', aggregate: 'sum' },
   ],
+  assistant: {
+    topic: 'cuotas inmobiliarias', description: 'Cánones de arriendo y cuotas de venta de inmuebles: valores, intereses, mora y estado por contrato, propiedad o inquilino.',
+    measures: [{ field: 'amount', label: 'Valor de las cuotas' }, { field: 'interest', label: 'Intereses' }, { field: 'lateFee', label: 'Mora' }],
+    documents: { field: 'contract', label: 'contratos' },
+    groups: { propiedad: 'property', inquilino: 'customer', contrato: 'contract', tipo: 'kind', estado: 'status', mes: 'dueDate' },
+    search: ['customer', 'property', 'propertyCode', 'contract', 'status', 'kind'],
+  },
 }];
 
 @Injectable()

@@ -16,6 +16,11 @@ export const DISTRIBUTION_DATASETS: DatasetDef[] = [{
     { key: 'customer', label: 'Cliente', type: 'text' }, { key: 'invoice', label: 'Factura', type: 'text' }, { key: 'total', label: 'Total', type: 'money', aggregate: 'sum' },
     { key: 'change', label: 'Vuelto', type: 'money', aggregate: 'sum' },
   ],
+  assistant: {
+    topic: 'ventas de caja', description: 'Tickets del punto de venta por terminal, cajero, vendedor o cliente.',
+    measures: [{ field: 'total', label: 'Total cobrado' }], documents: { field: 'invoice', label: 'tickets' },
+    groups: { terminal: 'terminal', cajero: 'cashier', vendedor: 'seller', cliente: 'customer', mes: 'date' }, search: ['customer', 'seller', 'cashier', 'terminal', 'invoice'],
+  },
 }];
 
 @Injectable()

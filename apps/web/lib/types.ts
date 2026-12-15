@@ -1,7 +1,7 @@
 export interface Grant { permission: string; scopeType: 'company' | 'branch' | 'warehouse'; scopeId: string | null }
 export interface CompanySummary {
   id: string; legalName: string; tradeName: string | null; taxId: string; countryCode: string; localizationCode: string | null;
-  baseCurrency: string; timezone: string; status: string; isDefault: boolean;
+  baseCurrency: string; timezone: string; status: string; isDefault: boolean; brandColor?: string | null;
 }
 export interface Me {
   user: { id: string; email: string; fullName: string; locale: string; isTenantAdmin: boolean; mfaEnabled: boolean };

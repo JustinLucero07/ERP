@@ -12,8 +12,9 @@ import { SalesCompanyCreated, SalesModuleEnabled, SalesSetup } from './applicati
 import { SalesPortService } from './application/sales-port.service.js';
 import { SalesPortToken } from './contracts/index.js';
 import { ReceivablesWidget, SALES_DATASETS, SalesMonthWidget, SalesTrendWidget, TopCustomersWidget } from './insights.js';
+import { FirstInvoiceStep, InvoiceSearch } from './experience.js';
 
-const providers = [CustomerBalanceTool, SalesMonthWidget, SalesTrendWidget, TopCustomersWidget, ReceivablesWidget, SalesPortService, SalesCommon, SalesOrdersService, SalesInvoicesService, ReceivablesService, SalesSetup, SalesCompanyCreated, SalesModuleEnabled];
+const providers = [FirstInvoiceStep, InvoiceSearch, CustomerBalanceTool, SalesMonthWidget, SalesTrendWidget, TopCustomersWidget, ReceivablesWidget, SalesPortService, SalesCommon, SalesOrdersService, SalesInvoicesService, ReceivablesService, SalesSetup, SalesCompanyCreated, SalesModuleEnabled];
 
 @Module({ imports: [CoreModule], controllers: [SalesController], providers, exports: providers })
 export class SalesModule {}
@@ -56,6 +57,8 @@ export const salesManifest = defineModule({
     ],
   },
   partyRoles: [],
+  checklist: [{ code: 'sales.invoice', label: 'Emita su primera factura', link: '/sales/invoices?id=new', permission: 'sales.invoice.write', order: 60, check: FirstInvoiceStep }],
+  search: [{ code: 'sales.invoices', label: 'Facturas de venta', permission: 'sales.invoice.read', provider: InvoiceSearch }],
   permissions: [
     'sales.order.read', 'sales.order.write', 'sales.delivery.read', 'sales.delivery.post', 'sales.invoice.read', 'sales.invoice.write', 'sales.invoice.post',
     'sales.collection.read', 'sales.collection.write', 'sales.receivable.read', 'sales.pricelist.manage', 'sales.customer.write', 'sales.credit.override',

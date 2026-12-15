@@ -1,4 +1,5 @@
 'use client';
+import { HistorySection } from '@/components/audit-timeline';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus } from 'lucide-react';
 import { useSearchParams } from 'next/navigation';
@@ -12,7 +13,8 @@ import { Button } from '@/components/ui/button';
 import { Checkbox, Field, Input, Select } from '@/components/ui/field';
 import { Alert, EmptyState, PageHeader, Spinner } from '@/components/ui/misc';
 import { Sheet } from '@/components/ui/sheet';
-import { DataTable } from '@/components/ui/table';
+import { type Column, DataTable } from '@/components/ui/table';
+import { exportToExcel, inRange, ListToolbar, matchesText, useListView } from '@/components/list-tools';
 import { useToast } from '@/components/ui/toast';
 import { ApiError, get, post, put } from '@/lib/api';
 import { fmtMoney } from '@/lib/format';
@@ -21,7 +23,7 @@ import { useSuppliers } from '@/lib/purchasing';
 import { useSession } from '@/lib/session';
 import type { Branch } from '@/lib/types';
 import { useErrorText } from '@/lib/use-error-text';
-import { formatDate } from '@/lib/utils';
+import { cn, formatDate } from '@/lib/utils';
 
 interface Row { id: string; number: string | null; supplierNumber: string; docDate: string; dueDate: string; status: string; total: string; balance: string; paymentStatus: string; supplierName: string }
 interface Invoice { id: string; number: string | null; docKind?: 'invoice' | 'purchase_settlement'; supplierId: string; supplierName: string; branchId: string; supplierNumber: string; authorization: string | null; docDate: string; dueDate: string; status: string; subtotal: string; taxTotal: string; total: string; balance: string; paymentStatus: string; voidReason: string | null;
@@ -29,26 +31,47 @@ interface Invoice { id: string; number: string | null; docKind?: 'invoice' | 'pu
   taxes: Array<{ code: string; base: string; amount: string }>; withholdingNumber: string | null; withholdingTotal: string;
   withholdings: Array<{ taxId: string; code: string; kind: string; rate: string; base: string; amount: string }>; payments: Array<{ number: string; docDate: string; amount: string; voided: string | null }> }
 
+const STATUS_FILTER = [
+  { value: 'posted', label: 'Contabilizadas' }, { value: 'draft', label: 'Borradores' }, { value: 'voided', label: 'Anuladas' },
+  { value: 'open', label: 'Por pagar' }, { value: 'overdue', label: 'Vencidas' }, { value: 'paid', label: 'Pagadas' },
+];
+
 function InvoicesPage() {
   const { can } = useSession();
   const params = useSearchParams();
   const [sel, setSel] = useState<string | 'new' | null>(params.get('id'));
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const view = useListView('purchasing.invoices', ['status']);
   const q = useQuery({ queryKey: ['invoices'], queryFn: () => get<Row[]>('/purchasing/invoices') });
+  const now = today();
+  const f = view.state;
+  const rows = (q.data ?? []).filter((r) => matchesText(f.q ?? '', r.supplierNumber, r.supplierName, r.number) && inRange(r.docDate, f.from, f.to) && (
+    !f.status || (f.status === 'open' ? r.status === 'posted' && r.paymentStatus !== 'paid'
+      : f.status === 'overdue' ? r.status === 'posted' && r.paymentStatus !== 'paid' && r.dueDate < now
+        : f.status === 'paid' ? r.status === 'posted' && r.paymentStatus === 'paid' : r.status === f.status)));
+  const total = rows.filter((r) => r.status === 'posted').reduce((a, r) => a + Number(r.total), 0);
+  const columns: Column<Row>[] = [
+    { key: 'sn', header: 'Factura', cell: (r) => <span className="num font-medium">{r.supplierNumber}</span>, exportAs: { value: (r) => r.supplierNumber } },
+    { key: 's', header: 'Proveedor', cell: (r) => r.supplierName, exportAs: { value: (r) => r.supplierName } },
+    { key: 'd', header: 'Emisión', cell: (r) => <span className="num">{formatDate(r.docDate)}</span>, exportAs: { type: 'date', value: (r) => formatDate(r.docDate) } },
+    { key: 'v', header: 'Vence', cell: (r) => <span className={cn('num', r.status === 'posted' && r.paymentStatus !== 'paid' && r.dueDate < now && 'font-medium text-danger')}>{formatDate(r.dueDate)}</span>,
+      exportAs: { type: 'date', value: (r) => formatDate(r.dueDate) } },
+    { key: 't', header: 'Total', cell: (r) => fmtMoney(r.total), align: 'right', exportAs: { type: 'money', value: (r) => Number(r.total) } },
+    { key: 'b', header: 'Saldo', cell: (r) => fmtMoney(r.balance), align: 'right', exportAs: { type: 'money', value: (r) => Number(r.balance) } },
+    { key: 'p', header: 'Pago', cell: (r) => (r.status === 'posted' ? <DocStatus status={r.paymentStatus} /> : null), className: 'w-28' },
+    { key: 'st', header: 'Estado', cell: (r) => <DocStatus status={r.status} />, className: 'w-36' },
+  ];
   return (
     <>
       <PageHeader title="Facturas de proveedor" description="Registre las facturas recibidas. Generadas desde las recepciones, el sistema compara cantidades y precios con lo recibido (cruce de 3 vías)."
         actions={can('purchasing.invoice.write') && <Button onClick={() => setSel('new')}><Plus className="size-4" />Registrar factura</Button>} />
+      <ListToolbar view={view} placeholder="Número o proveedor" dates="Emisión" filters={[{ key: 'status', label: 'Estado', options: STATUS_FILTER }]} selected={picked.size}
+        onClear={() => setPicked(new Set())} onExport={() => void exportToExcel('Facturas de proveedor', columns, picked.size ? rows.filter((r) => picked.has(r.id)) : rows)}>
+        {view.active && <span className="num text-sm text-ink-soft">{rows.length} facturas · $ {fmtMoney(String(total))}</span>}
+      </ListToolbar>
       {q.isLoading ? <Spinner /> : (
-        <DataTable rows={q.data ?? []} onRowClick={(r) => setSel(r.id)} selectedId={sel} empty={<EmptyState title="Sin facturas de proveedor" />} columns={[
-          { key: 'sn', header: 'Factura', cell: (r) => <span className="num font-medium">{r.supplierNumber}</span> },
-          { key: 's', header: 'Proveedor', cell: (r) => r.supplierName },
-          { key: 'd', header: 'Emisión', cell: (r) => <span className="num">{formatDate(r.docDate)}</span> },
-          { key: 'v', header: 'Vence', cell: (r) => <span className="num">{formatDate(r.dueDate)}</span> },
-          { key: 't', header: 'Total', cell: (r) => fmtMoney(r.total), align: 'right' },
-          { key: 'b', header: 'Saldo', cell: (r) => fmtMoney(r.balance), align: 'right' },
-          { key: 'p', header: 'Pago', cell: (r) => (r.status === 'posted' ? <DocStatus status={r.paymentStatus} /> : null), className: 'w-28' },
-          { key: 'st', header: 'Estado', cell: (r) => <DocStatus status={r.status} />, className: 'w-36' },
-        ]} />
+        <DataTable rows={rows} onRowClick={(r) => setSel(r.id)} selectedId={sel === 'new' ? null : sel} selection={{ selected: picked, onChange: setPicked }}
+          empty={<EmptyState title={view.active ? 'Ninguna factura coincide' : 'Sin facturas de proveedor'}>{view.active ? 'Cambie la búsqueda o quite los filtros.' : undefined}</EmptyState>} columns={columns} />
       )}
       {sel && <InvoiceSheet id={sel === 'new' ? null : sel} onClose={() => setSel(null)} onSaved={setSel} />}
     </>
@@ -172,6 +195,7 @@ function InvoiceSheet({ id, onClose, onSaved }: { id: string | null; onClose(): 
         )}
       </fieldset>
       {d && d.status !== 'draft' && <EntriesPanel sourceId={d.id} />}
+      {d && <HistorySection table="purchasing.supplier_invoice" recordId={d.id} can={can('core.audit.read')} />}
     </Sheet>
   );
 }

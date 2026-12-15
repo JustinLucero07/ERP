@@ -10,7 +10,7 @@ import { Markdown } from './markdown';
 interface Source { kind: 'manual' | 'note' | 'data'; label: string; ref?: string }
 interface Msg { id?: string; role: 'user' | 'assistant'; content: string; sources?: Source[] | null; tools?: string[]; pending?: boolean; error?: string }
 type Ev =
-  | { type: 'start'; conversationId: string; title: string } | { type: 'delta'; text: string } | { type: 'tool'; label: string }
+  | { type: 'start'; conversationId: string; title: string } | { type: 'delta'; text: string } | { type: 'replace'; text: string } | { type: 'tool'; label: string }
   | { type: 'sources'; sources: Source[] } | { type: 'done'; messageId: string } | { type: 'error'; message: string };
 interface Status { enabled: boolean; model: string | null }
 
@@ -61,6 +61,7 @@ export function AssistantPanel({ open, onClose, initialQuestion, onConsumed }: {
       await streamEvents<Ev>('/assistant/chat', { conversationId, message: q }, (e) => {
         if (e.type === 'start') setConversationId(e.conversationId);
         else if (e.type === 'delta') patchLast((m) => ({ ...m, content: m.content + e.text }));
+        else if (e.type === 'replace') patchLast((m) => ({ ...m, content: e.text }));
         else if (e.type === 'tool') patchLast((m) => ({ ...m, tools: [...(m.tools ?? []), e.label] }));
         else if (e.type === 'sources') patchLast((m) => ({ ...m, sources: e.sources }));
         else if (e.type === 'error') patchLast((m) => ({ ...m, error: e.message }));

@@ -26,6 +26,13 @@ describe('report query builder', () => {
     expect(() => run({ dataset: ds.code, columns: ['customer'], filters: [], groupBy: [], measures: [], sort: [{ key: 'subtotal', dir: 'asc' }] })).toThrow('No se puede ordenar');
   });
 
+  it('totalsOnly: one row of grand totals, with distinct counts; without it, measures need a grouping', () => {
+    const q = run({ dataset: ds.code, columns: [], filters: [], groupBy: [], measures: [{ field: 'subtotal', fn: 'sum' }, { field: 'customer', fn: 'distinct' }, { field: '*', fn: 'count' }], totalsOnly: true });
+    expect(q.sql).toBe('select sum(d."subtotal") as "sum_subtotal", count(distinct d."customer")::int as "distinct_customer", count(*)::int as "count" from (select i.doc_date as "date", p.legal_name as "customer", l.subtotal as "subtotal" from x) as d limit 1000');
+    // the report builder keeps measures after removing the last grouping: it still lists the columns
+    expect(run({ dataset: ds.code, columns: ['customer'], filters: [], groupBy: [], measures: [{ field: 'subtotal', fn: 'sum' }] }).sql).toMatch(/^select d."customer" as "customer" from/);
+  });
+
   it('caps the row limit', () => {
     expect(run({ dataset: ds.code, columns: ['customer'], filters: [], groupBy: [], measures: [], limit: 999_999 }).sql).toMatch(/limit 1000$/);
   });

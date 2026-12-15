@@ -1,6 +1,7 @@
 'use client';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Paperclip, Plus, Printer, Search } from 'lucide-react';
+import { Download, Paperclip, Plus, Printer, Search } from 'lucide-react';
+import { exportToExcel } from '@/components/list-tools';
 import { useSearchParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { Suspense, useState } from 'react';
@@ -34,8 +35,9 @@ function PartiesPage() {
   const meta = useEntityMeta(ENTITY);
   const [q, setQ] = useState('');
   const [role, setRole] = useState('');
-  const [selected, setSelected] = useState<string | null>(params.get('id'));
-  const [creating, setCreating] = useState(false);
+  const [selected, setSelected] = useState<string | null>(params.get('id') === 'new' ? null : params.get('id'));
+  const [creating, setCreating] = useState(params.get('id') === 'new');
+  const [picked, setPicked] = useState<Set<string>>(new Set());
   const roles = useQuery({ queryKey: ['party-roles'], queryFn: () => get<string[]>('/parties/roles') });
   const list = useInfiniteQuery({
     queryKey: ['parties', q, role],
@@ -49,10 +51,10 @@ function PartiesPage() {
   const hasWorkflow = rows.some((r) => r.workflowState);
 
   const columns: Column<PartyRow>[] = [
-    ...(hasCodes ? [{ key: 'code', header: 'Código', cell: (p: PartyRow) => <span className="num text-ink-soft">{p.code ?? '—'}</span>, className: 'w-28' }] : []),
-    { key: 'name', header: 'Nombre', cell: (p) => <><span className="font-medium">{p.legalName}</span>{p.tradeName && <span className="ml-2 text-ink-faint">{p.tradeName}</span>}</> },
-    { key: 'id', header: 'Identificación', cell: (p) => <span className="num">{p.idNumber}</span>, className: 'w-40' },
-    { key: 'roles', header: 'Rol', cell: (p) => <span className="flex gap-1">{p.roles.map((r) => <Badge key={r}>{t(`partyRole.${r}`)}</Badge>)}</span> },
+    ...(hasCodes ? [{ key: 'code', header: 'Código', cell: (p: PartyRow) => <span className="num text-ink-soft">{p.code ?? '—'}</span>, className: 'w-28', exportAs: { value: (p: PartyRow) => p.code } }] : []),
+    { key: 'name', header: 'Nombre', cell: (p) => <><span className="font-medium">{p.legalName}</span>{p.tradeName && <span className="ml-2 text-ink-faint">{p.tradeName}</span>}</>, exportAs: { value: (p) => p.legalName } },
+    { key: 'id', header: 'Identificación', cell: (p) => <span className="num">{p.idNumber}</span>, className: 'w-40', exportAs: { value: (p) => p.idNumber } },
+    { key: 'roles', header: 'Rol', cell: (p) => <span className="flex gap-1">{p.roles.map((r) => <Badge key={r}>{t(`partyRole.${r}`)}</Badge>)}</span>, exportAs: { value: (p) => p.roles.map((r) => t(`partyRole.${r}`)).join(', ') } },
     ...listCustom.map((f) => ({ key: `cf.${f.key}`, header: f.label.es ?? f.key, cell: (p: PartyRow) => formatCustom(f, p.custom?.[f.key]) })),
     ...(hasWorkflow ? [{ key: 'wf', header: 'Aprobación', cell: (p: PartyRow) => (p.workflowState ? <Badge tone={p.workflowState.color}>{p.workflowState.label}</Badge> : null), className: 'w-32' }] : []),
     { key: 'status', header: 'Estado', cell: (p) => <Badge tone={p.status === 'active' ? 'ok' : p.status === 'blocked' ? 'danger' : 'neutral'}>{t(`status.${p.status}`)}</Badge>, className: 'w-28' },
@@ -73,17 +75,24 @@ function PartiesPage() {
         <div className="flex gap-1" role="group" aria-label="Filtrar por rol">
           {['', ...(roles.data ?? [])].map((r) => (
             <button key={r || 'all'} type="button" onClick={() => setRole(r)} aria-pressed={role === r}
-              className={cn('h-8 rounded-md px-2.5 text-sm', role === r ? 'bg-ink text-white' : 'text-ink-soft hover:bg-ink/5')}>
+              className={cn('h-8 rounded-md px-2.5 text-sm', role === r ? 'bg-ink text-paper' : 'text-ink-soft hover:bg-ink/5')}>
               {r ? t(`partyRole.${r}`) : 'Todos'}
             </button>
           ))}
         </div>
+        <span className="ml-auto flex items-center gap-2">
+          {picked.size > 0 && <button type="button" className="text-sm text-ink-soft hover:underline" onClick={() => setPicked(new Set())}>Quitar selección ({picked.size})</button>}
+          <Button size="sm" variant="secondary" onClick={() => void exportToExcel('Terceros', columns, picked.size ? rows.filter((r) => picked.has(r.id)) : rows)}>
+            <Download className="size-4" />{picked.size ? `Exportar ${picked.size}` : 'Exportar'}
+          </Button>
+        </span>
       </div>
       {list.isLoading ? <Spinner /> : (
         <DataTable
           rows={rows}
           selectedId={selected}
           onRowClick={(r) => setSelected(r.id)}
+          selection={{ selected: picked, onChange: setPicked }}
           empty={<EmptyState title={q || role ? 'Sin resultados' : 'Aún no hay terceros'}>{q || role ? 'Pruebe con otra búsqueda o quite el filtro.' : 'Registre su primer cliente o proveedor con el botón Nuevo tercero.'}</EmptyState>}
           columns={columns}
         />

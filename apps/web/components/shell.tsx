@@ -1,5 +1,6 @@
 'use client';
-import { Bell, BookOpen, Bot, Briefcase, Building2, CheckSquare, BarChart3, ChevronRight, ChevronsUpDown, CornerDownRight, Eye, Factory, FileCheck2, Home, Landmark, LogOut, Menu, Package, Receipt, Search, Settings, ShoppingCart, SlidersHorizontal, Sparkles, Store, Users, Wrench, Building } from 'lucide-react';
+import { Bell, BookOpen, Bot, Briefcase, Building2, CheckSquare, BarChart3, ChevronRight, ChevronsUpDown, CornerDownRight, Download, Eye, Factory, FileCheck2, FileText, Home, Landmark, LogOut, Menu, Moon, Package, Plus, Receipt, Search, Settings, ShoppingCart, SlidersHorizontal, Sparkles, Store, Sun, UserRound, Users, Wrench, Building } from 'lucide-react';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
@@ -9,7 +10,11 @@ import { get, post } from '@/lib/api';
 import { formatDateTime } from '@/lib/utils';
 import { useSession } from '@/lib/session';
 import type { MenuItem } from '@/lib/types';
-import { AssistantPanel } from '@/components/assistant/panel';
+import { useInstallApp } from '@/lib/pwa';
+import { useTheme } from '@/lib/theme';
+
+// the assistant loads on first use: it is not needed to paint the screen
+const AssistantPanel = dynamic(() => import('@/components/assistant/panel').then((m) => m.AssistantPanel), { ssr: false });
 import { cn, companyColor, initials } from '@/lib/utils';
 
 const ADMIN_GROUPS = ['settings', 'customize'];
@@ -160,54 +165,119 @@ function Notifications() {
   );
 }
 
-/** Ctrl+K: jump to any screen of the menu, or ask the assistant. */
-function CommandPalette({ open, onClose, items, onAsk }: { open: boolean; onClose(): void; items: Array<{ label: string; group: string; route: string }>; onAsk(q: string): void }) {
+interface SearchGroup { code: string; label: string; hits: Array<{ id: string; title: string; subtitle?: string | null; link: string }> }
+interface PaletteAction { id: string; label: string; hint?: string; icon: typeof Home; keywords: string; run(): void }
+type PaletteOption =
+  | { kind: 'action'; key: string; label: string; group: string; icon: typeof Home; run(): void }
+  | { kind: 'go'; key: string; label: string; group: string; route: string }
+  | { kind: 'hit'; key: string; label: string; group: string; subtitle?: string | null; route: string }
+  | { kind: 'ask'; key: string; label: string; group: string };
+
+const normText = (v: string) => v.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+
+/**
+ * Ctrl+K: actions ("nueva factura", "tema oscuro"), screens of the menu, records of every module (global search,
+ * each with its permission) and, as the last option, asking the assistant.
+ */
+function CommandPalette({ open, onClose, items, actions, onAsk }: { open: boolean; onClose(): void; items: Array<{ label: string; group: string; route: string }>; actions: PaletteAction[]; onAsk(q: string): void }) {
   const router = useRouter();
   const [q, setQ] = useState('');
+  const [debounced, setDebounced] = useState('');
   const [sel, setSel] = useState(0);
   const ref = useRef<HTMLInputElement>(null);
-  useEffect(() => { if (open) { setQ(''); setSel(0); setTimeout(() => ref.current?.focus(), 10); } }, [open]);
-  const norm = (v: string) => v.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-  const words = norm(q).split(/\s+/).filter(Boolean);
-  const results = items.filter((i) => words.every((w) => norm(`${i.label} ${i.group}`).includes(w))).slice(0, 8);
-  const options = [...results.map((r) => ({ kind: 'go' as const, ...r })), ...(q.trim().length > 2 ? [{ kind: 'ask' as const, label: q.trim(), group: 'Asistente', route: '' }] : [])];
-  const pick = (o: (typeof options)[number]) => { onClose(); if (o.kind === 'go') router.push(o.route); else onAsk(o.label); };
+  useEffect(() => { if (open) { setQ(''); setDebounced(''); setSel(0); setTimeout(() => ref.current?.focus(), 10); } }, [open]);
+  useEffect(() => { const t = setTimeout(() => setDebounced(q.trim()), 180); return () => clearTimeout(t); }, [q]);
+  const search = useQuery({ queryKey: ['global-search', debounced], queryFn: () => get<SearchGroup[]>('/search', { q: debounced }), enabled: open && debounced.length >= 2, staleTime: 30_000 });
+  const words = normText(q).split(/\s+/).filter(Boolean);
+  const match = (text: string) => words.every((w) => normText(text).includes(w));
+  const options: PaletteOption[] = [
+    ...actions.filter((a) => (words.length ? match(`${a.label} ${a.keywords}`) : true)).slice(0, words.length ? 4 : 6)
+      .map((a) => ({ kind: 'action' as const, key: `a-${a.id}`, label: a.label, group: 'Acciones', icon: a.icon, run: a.run })),
+    ...(words.length ? items.filter((i) => match(`${i.label} ${i.group}`)).slice(0, 6).map((i) => ({ kind: 'go' as const, key: `g-${i.route}`, label: i.label, group: i.group || 'Pantallas', route: i.route })) : []),
+    ...(search.data ?? []).flatMap((g) => g.hits.map((h) => ({ kind: 'hit' as const, key: `h-${g.code}-${h.id}`, label: h.title, subtitle: h.subtitle, group: g.label, route: h.link }))),
+    ...(q.trim().length > 2 ? [{ kind: 'ask' as const, key: 'ask', label: q.trim(), group: 'Asistente' }] : []),
+  ];
+  const pick = (o: PaletteOption) => {
+    onClose();
+    if (o.kind === 'action') o.run();
+    else if (o.kind === 'ask') onAsk(o.label);
+    else router.push(o.route);
+  };
   if (!open) return null;
+  const active = options[Math.min(sel, options.length - 1)];
+  let lastGroup = '';
   return (
     <div className="fixed inset-0 z-50 flex items-start justify-center bg-ink/30 px-4 pt-[12vh]" onMouseDown={onClose}>
-      <div role="dialog" aria-label="Buscar" className="palette w-full max-w-xl overflow-hidden rounded-xl border border-line bg-surface shadow-2xl" onMouseDown={(e) => e.stopPropagation()}>
+      <div role="dialog" aria-modal="true" aria-label="Buscar o ejecutar" className="palette w-full max-w-xl overflow-hidden rounded-xl border border-line bg-surface shadow-2xl" onMouseDown={(e) => e.stopPropagation()}>
         <div className="flex items-center gap-2 border-b border-line px-4">
           <Search className="size-4 text-ink-faint" />
-          <input ref={ref} autoFocus value={q} onChange={(e) => { setQ(e.target.value); setSel(0); }} placeholder="Ir a una pantalla o preguntar al asistente…" aria-label="Buscar"
+          <input ref={ref} autoFocus value={q} onChange={(e) => { setQ(e.target.value); setSel(0); }} placeholder="Buscar clientes, productos, facturas, pantallas o escribir una acción…"
+            role="combobox" aria-expanded="true" aria-controls="palette-list" aria-activedescendant={active ? `opt-${active.key}` : undefined} aria-autocomplete="list"
             onKeyDown={(e) => {
               if (e.key === 'Escape') onClose();
               else if (e.key === 'ArrowDown') { e.preventDefault(); setSel((v) => Math.min(v + 1, options.length - 1)); }
               else if (e.key === 'ArrowUp') { e.preventDefault(); setSel((v) => Math.max(v - 1, 0)); }
-              else if (e.key === 'Enter' && options[sel]) { e.preventDefault(); pick(options[sel]!); }
+              else if (e.key === 'Enter' && active) { e.preventDefault(); pick(active); }
             }}
             className="h-12 flex-1 bg-transparent text-lg outline-none placeholder:text-ink-faint" />
+          {search.isFetching && <span className="size-3.5 animate-spin rounded-full border-2 border-line border-t-primary" aria-hidden />}
           <kbd className="rounded border border-line px-1.5 py-0.5 text-xs text-ink-faint">Esc</kbd>
         </div>
-        <ul className="max-h-80 overflow-y-auto p-2">
-          {!options.length && <li className="px-3 py-6 text-center text-base text-ink-faint">Escriba el nombre de una pantalla, por ejemplo «facturas» o «kardex».</li>}
-          {options.map((o, i) => (
-            <li key={`${o.kind}-${o.route}-${o.label}`}>
-              <button type="button" onMouseEnter={() => setSel(i)} onClick={() => pick(o)}
-                className={cn('flex w-full items-center gap-3 rounded-md px-3 py-2 text-left', i === sel && 'bg-primary-wash')}>
-                {o.kind === 'ask' ? <Sparkles className="size-4 text-primary" /> : <CornerDownRight className="size-4 text-ink-faint" />}
-                <span className="flex-1 truncate text-base">{o.kind === 'ask' ? <>Preguntar: <span className="font-medium">«{o.label}»</span></> : o.label}</span>
-                <span className="text-sm text-ink-faint">{o.group}</span>
-              </button>
-            </li>
-          ))}
+        <ul id="palette-list" role="listbox" aria-label="Resultados" className="max-h-[60vh] overflow-y-auto p-2">
+          {!options.length && <li className="px-3 py-6 text-center text-base text-ink-faint">{debounced.length >= 2 && search.isFetching ? 'Buscando…' : 'Sin resultados. Pruebe con el nombre de un cliente, un producto o un número de factura.'}</li>}
+          {options.map((o, i) => {
+            const header = o.group !== lastGroup ? o.group : null;
+            lastGroup = o.group;
+            const Icon = o.kind === 'action' ? o.icon : o.kind === 'ask' ? Sparkles : o.kind === 'hit' ? FileText : CornerDownRight;
+            return (
+              <li key={o.key} role="presentation">
+                {header && <div className="px-3 pt-2 pb-1 text-xs font-medium tracking-wide text-ink-faint uppercase">{header}</div>}
+                <button type="button" id={`opt-${o.key}`} role="option" aria-selected={o === active} tabIndex={-1} onMouseEnter={() => setSel(i)} onClick={() => pick(o)}
+                  className={cn('flex w-full items-center gap-3 rounded-md px-3 py-2 text-left', o === active && 'bg-primary-wash')}>
+                  <Icon className={cn('size-4 shrink-0', o.kind === 'ask' || o.kind === 'action' ? 'text-primary' : 'text-ink-faint')} />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-base">{o.kind === 'ask' ? <>Preguntar al asistente: <span className="font-medium">«{o.label}»</span></> : o.label}</span>
+                    {o.kind === 'hit' && o.subtitle && <span className="num block truncate text-sm text-ink-faint">{o.subtitle}</span>}
+                  </span>
+                  {o === active && <kbd className="hidden rounded border border-line px-1.5 text-xs text-ink-faint sm:inline">Enter</kbd>}
+                </button>
+              </li>
+            );
+          })}
         </ul>
       </div>
     </div>
   );
 }
 
+/** User block at the bottom of the sidebar: account, theme and sign-out. */
+function UserMenu() {
+  const { me, logout } = useSession();
+  const { dark, setTheme } = useTheme();
+  return (
+    <div className="flex items-center gap-1 border-t border-line px-3 py-3 pl-4">
+      <Link href="/account" className="flex min-w-0 flex-1 items-center gap-2 rounded-md p-1 hover:bg-ink/5" title="Mi cuenta">
+        <span className="grid size-8 shrink-0 place-items-center rounded-full bg-primary-wash text-xs font-semibold text-primary">{initials(me.user.fullName)}</span>
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-sm font-medium">{me.user.fullName}</span>
+          <span className="block truncate text-xs text-ink-faint">{me.user.email}</span>
+        </span>
+      </Link>
+      <button type="button" onClick={() => setTheme(dark ? 'light' : 'dark')} className="rounded p-1.5 text-ink-faint hover:bg-ink/5 hover:text-ink" aria-label={dark ? 'Usar tema claro' : 'Usar tema oscuro'} title={dark ? 'Tema claro' : 'Tema oscuro'}>
+        {dark ? <Sun className="size-4" /> : <Moon className="size-4" />}
+      </button>
+      <button type="button" onClick={() => void logout()} className="rounded p-1.5 text-ink-faint hover:bg-ink/5 hover:text-ink" aria-label="Cerrar sesión" title="Cerrar sesión">
+        <LogOut className="size-4" />
+      </button>
+    </div>
+  );
+}
+
 export function Shell({ children }: { children: ReactNode }) {
-  const { me, logout, can } = useSession();
+  const { me, can } = useSession();
+  const router = useRouter();
+  const { dark, setTheme } = useTheme();
+  const installApp = useInstallApp();
   const t = useTranslations();
   const pathname = usePathname();
   const menu = useQuery({ queryKey: ['menu', me.activeCompany?.id], queryFn: () => get<MenuItem[]>('/meta/menu') });
@@ -216,6 +286,9 @@ export function Shell({ children }: { children: ReactNode }) {
   const [palette, setPalette] = useState(false);
   const [drawer, setDrawer] = useState(false);
   const [pendingQuestion, setPendingQuestion] = useState<string | null>(null);
+  // loaded on first use and then kept mounted, so closing the panel does not lose the conversation
+  const [assistantUsed, setAssistantUsed] = useState(false);
+  useEffect(() => { if (assistant || pendingQuestion) setAssistantUsed(true); }, [assistant, pendingQuestion]);
   const canAsk = can('assistant.chat.use');
   useEffect(() => setDrawer(false), [pathname]);
   useEffect(() => {
@@ -229,6 +302,16 @@ export function Shell({ children }: { children: ReactNode }) {
   const label = (l: string) => (t.has(l) ? t(l) : l);
   const flat = (menu.data ?? []).flatMap((g) => (g.children ?? [g]).filter((c) => c.route).map((c) => ({ label: label(c.label), group: g.children ? label(g.label) : '', route: c.route! })));
   const sorted = [...(menu.data ?? [])].sort((a, b) => Number(ADMIN_GROUPS.includes(a.id)) - Number(ADMIN_GROUPS.includes(b.id)));
+  const go = (route: string) => () => router.push(route);
+  const actions: PaletteAction[] = [
+    ...(can('sales.invoice.write') && me.modules.includes('sales') ? [{ id: 'new-invoice', label: 'Nueva factura de venta', icon: Plus, keywords: 'crear emitir facturar vender', run: go('/sales/invoices?id=new') }] : []),
+    ...(can('core.party.write') ? [{ id: 'new-party', label: 'Nuevo cliente o proveedor', icon: Plus, keywords: 'crear tercero cliente proveedor', run: go('/parties?id=new') }] : []),
+    ...(can('inventory.product.write') && me.modules.includes('inventory') ? [{ id: 'new-product', label: 'Nuevo producto o servicio', icon: Plus, keywords: 'crear producto servicio articulo', run: go('/inventory/products?id=new') }] : []),
+    ...(can('purchasing.invoice.write') && me.modules.includes('purchasing') ? [{ id: 'new-purchase', label: 'Registrar factura de proveedor', icon: Plus, keywords: 'crear compra gasto proveedor', run: go('/purchasing/invoices?id=new') }] : []),
+    { id: 'theme', label: dark ? 'Usar tema claro' : 'Usar tema oscuro', icon: dark ? Sun : Moon, keywords: 'tema oscuro claro modo noche apariencia', run: () => setTheme(dark ? 'light' : 'dark') },
+    { id: 'account', label: 'Mi cuenta', icon: UserRound, keywords: 'perfil contraseña seguridad dos pasos sesiones', run: go('/account') },
+    ...(installApp.available ? [{ id: 'install', label: 'Instalar aplicación', icon: Download, keywords: 'instalar app escritorio celular', run: () => void installApp.install() }] : []),
+  ];
 
   const sidebar = (
     <>
@@ -238,21 +321,13 @@ export function Shell({ children }: { children: ReactNode }) {
         {/* day-to-day work first, administration last */}
         {sorted.map((item) => <NavItem key={item.id} item={item} />)}
       </nav>
-      <div className="flex items-center gap-2 border-t border-line px-3 py-3 pl-4">
-        <span className="grid size-8 place-items-center rounded-full bg-primary-wash text-xs font-semibold text-primary">{initials(me.user.fullName)}</span>
-        <span className="min-w-0 flex-1">
-          <span className="block truncate text-sm font-medium">{me.user.fullName}</span>
-          <span className="block truncate text-xs text-ink-faint">{me.user.email}</span>
-        </span>
-        <button type="button" onClick={() => void logout()} className="rounded p-1.5 text-ink-faint hover:bg-ink/5 hover:text-ink" aria-label="Cerrar sesión" title="Cerrar sesión">
-          <LogOut className="size-4" />
-        </button>
-      </div>
+      <UserMenu />
     </>
   );
 
   return (
     <div className="flex min-h-dvh">
+      <a href="#main" className="skip-link">Saltar al contenido</a>
       <aside className="sticky top-0 hidden h-dvh w-64 shrink-0 flex-col border-r border-line bg-paper lg:flex" style={{ boxShadow: `inset 4px 0 0 ${spine}` }}>{sidebar}</aside>
       {drawer && (
         <div className="fixed inset-0 z-40 lg:hidden" onMouseDown={() => setDrawer(false)}>
@@ -278,10 +353,10 @@ export function Shell({ children }: { children: ReactNode }) {
             <Notifications />
           </div>
         </header>
-        <main className="min-w-0 flex-1 px-4 py-6 lg:px-8">{children}</main>
+        <main id="main" tabIndex={-1} key={pathname} className="page-enter min-w-0 flex-1 px-4 py-6 outline-none lg:px-8">{children}</main>
       </div>
-      <AssistantPanel open={assistant} onClose={() => setAssistant(false)} initialQuestion={pendingQuestion} onConsumed={() => setPendingQuestion(null)} />
-      <CommandPalette open={palette} onClose={() => setPalette(false)} items={flat} onAsk={(q) => { setPendingQuestion(q); setAssistant(true); }} />
+      {assistantUsed && <AssistantPanel open={assistant} onClose={() => setAssistant(false)} initialQuestion={pendingQuestion} onConsumed={() => setPendingQuestion(null)} />}
+      <CommandPalette open={palette} onClose={() => setPalette(false)} items={flat} actions={actions} onAsk={(q) => { setPendingQuestion(q); setAssistant(true); }} />
     </div>
   );
 }

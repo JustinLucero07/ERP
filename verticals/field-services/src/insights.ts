@@ -16,6 +16,12 @@ export const FIELD_DATASETS: DatasetDef[] = [{
     { key: 'labor', label: 'Mano de obra', type: 'money', aggregate: 'sum' }, { key: 'cost', label: 'Costo total', type: 'money', aggregate: 'sum' },
     { key: 'extraBilled', label: 'Facturado adicional', type: 'money', aggregate: 'sum' },
   ],
+  assistant: {
+    topic: 'ordenes de trabajo', description: 'Visitas de servicio en campo: horas, insumos y costo por cliente, contrato o estado.',
+    measures: [{ field: 'hours', label: 'Horas' }, { field: 'supplies', label: 'Insumos' }, { field: 'labor', label: 'Mano de obra' }, { field: 'cost', label: 'Costo total' }, { field: 'extraBilled', label: 'Facturado adicional' }],
+    documents: { field: 'number', label: 'órdenes' },
+    groups: { cliente: 'customer', contrato: 'contract', estado: 'status', mes: 'date' }, search: ['customer', 'contract', 'number', 'status'],
+  },
 }];
 
 @Injectable()

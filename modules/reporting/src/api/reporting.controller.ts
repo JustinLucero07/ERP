@@ -10,7 +10,7 @@ const Definition = z.object({
   columns: z.array(z.string().max(60)).max(60).default([]),
   filters: z.array(z.object({ field: z.string().max(60), op: z.enum(['eq', 'ne', 'gt', 'gte', 'lt', 'lte', 'contains', 'between', 'in', 'empty', 'not_empty', 'period']), value, value2: value })).max(30).default([]),
   groupBy: z.array(z.object({ field: z.string().max(60), bucket: z.enum(['day', 'month', 'quarter', 'year']).optional() })).max(4).default([]),
-  measures: z.array(z.object({ field: z.string().max(60), fn: z.enum(['sum', 'avg', 'min', 'max', 'count']) })).max(20).default([]),
+  measures: z.array(z.object({ field: z.string().max(60), fn: z.enum(['sum', 'avg', 'min', 'max', 'count', 'distinct']) })).max(20).default([]),
   sort: z.array(z.object({ key: z.string().max(80), dir: z.enum(['asc', 'desc']) })).max(5).optional(),
   limit: z.number().int().min(1).max(50_000).optional(),
 });
