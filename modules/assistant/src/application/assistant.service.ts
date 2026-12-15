@@ -126,7 +126,7 @@ export class AssistantService {
           }
           if (!calls.length) {
             answer = text;
-            if (!usedTool) for (const h of hits) sources.push({ kind: h.source.startsWith('note:') ? 'note' : 'manual', label: [h.title, h.heading].filter(Boolean).join(' › '), ref: h.source });
+            if (!usedTool) for (const h of hits.slice(0, 2)) sources.push({ kind: h.source.startsWith('note:') ? 'note' : 'manual', label: [h.title, h.heading].filter(Boolean).join(' › '), ref: h.source });
             break;
           }
           usedTool = true;

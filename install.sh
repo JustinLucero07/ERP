@@ -5,13 +5,14 @@
 #   sudo ./install.sh                      (asks the questions; without a domain it serves plain HTTP on the IP)
 #   sudo ./install.sh --local --demo       (to try it on this computer: http://localhost:8080, no questions)
 # Options: --demo (load the demo companies), --ai (AI assistant with a local model, needs ~6 GB of RAM more),
+#          --ai-url URL [--ai-key KEY] (use an existing model server, e.g. the KVM 2 from infra/ai/install-ai.sh),
 #          --http-port N / --https-port N, --yes (no questions).
 # Safe to re-run: existing secrets in .env are kept; it rebuilds and starts whatever is missing.
 # =====================================================================================
 set -euo pipefail
 cd "$(dirname "$0")"
 ROOT=$(pwd)
-DOMAIN="" EMAIL="" DEMO=0 YES=0 LOCAL=0 AI=0 HTTP_PORT=80 HTTPS_PORT=443
+DOMAIN="" EMAIL="" DEMO=0 YES=0 LOCAL=0 AI=0 AI_URL="" AI_KEY="" HTTP_PORT=80 HTTPS_PORT=443
 while [ $# -gt 0 ]; do
   case "$1" in
     --domain) DOMAIN="$2"; shift 2 ;;
@@ -19,6 +20,8 @@ while [ $# -gt 0 ]; do
     --email) EMAIL="$2"; shift 2 ;;
     --demo) DEMO=1; shift ;;
     --ai) AI=1; shift ;;
+    --ai-url) AI_URL="$2"; shift 2 ;;
+    --ai-key) AI_KEY="$2"; shift 2 ;;
     --yes|-y) YES=1; shift ;;
     --http-port) HTTP_PORT="$2"; shift 2 ;;
     --https-port) HTTPS_PORT="$2"; shift 2 ;;
@@ -72,7 +75,7 @@ S3_ACCESS_KEY=erp$(rand 12)
 S3_SECRET_KEY=$(rand 40)
 # Outgoing e-mail (electronic invoices, scheduled reports), e.g. smtps://user:password@smtp.server.com:465
 SMTP_URL=
-MAIL_FROM=ERP <no-reply@${DOMAIN:-localhost}>
+MAIL_FROM="ERP <no-reply@${DOMAIN:-localhost}>"
 TZ=America/Guayaquil
 BACKUP_HOUR=3
 BACKUP_KEEP_DAYS=14
@@ -92,6 +95,8 @@ fi
 set_env() { if grep -q "^$1=" .env; then sed -i "s|^$1=.*|$1=$2|" .env; else echo "$1=$2" >> .env; fi; }
 if [ $AI = 1 ]; then
   set_env AI_PROVIDER ollama; set_env AI_BASE_URL http://ollama:11434; set_env AI_API_KEY ""; set_env COMPOSE_PROFILES ai
+elif [ -n "$AI_URL" ]; then
+  set_env AI_PROVIDER ollama; set_env AI_BASE_URL "$AI_URL"; set_env AI_API_KEY "$AI_KEY"
 fi
 set -a; . ./.env; set +a
 

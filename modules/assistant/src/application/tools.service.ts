@@ -61,7 +61,7 @@ export class ToolsService {
             agrupar_por: { type: 'string', description: 'Campo por el que agrupar (opcional)' },
             por_mes: { type: 'boolean', description: 'Agrupar además por mes de la fecha principal' },
             medida: { type: 'string', enum: ['sum', 'count', 'avg', 'max', 'min'], description: 'Cálculo sobre campo_medida (por defecto sum)' },
-            campo_medida: { type: 'string', description: 'Campo numérico a sumar/promediar' },
+            campo_medida: { type: 'string', description: 'Campo numérico a sumar. Para «cuántos/unidades» use el campo de cantidad (qty); para dinero, el total o valor. Si se omite se devuelven cantidad y valor' },
             filtro_campo: { type: 'string', description: 'Campo a filtrar (opcional)' },
             filtro_valor: { type: 'string', description: 'Valor del filtro; en textos busca coincidencias parciales' },
             limite: { type: 'number', description: 'Máximo de filas (por defecto 15, máximo 50)' },
@@ -101,7 +101,7 @@ export class ToolsService {
     const sections = hits.map((h) => ({ seccion: [h.title, h.heading].filter(Boolean).join(' › '), texto: h.content.slice(0, 1500) }));
     return {
       content: clip(JSON.stringify(sections)), label: 'Manual',
-      sources: hits.map((h) => ({ kind: h.source.startsWith('note:') ? 'note' as const : 'manual' as const, label: [h.title, h.heading].filter(Boolean).join(' › '), ref: h.source })),
+      sources: hits.slice(0, 2).map((h) => ({ kind: h.source.startsWith('note:') ? 'note' as const : 'manual' as const, label: [h.title, h.heading].filter(Boolean).join(' › '), ref: h.source })),
     };
   }
 
@@ -132,7 +132,8 @@ export class ToolsService {
     const def = (await this.moduleTools()).find((t) => t.code.replace('.', '__') === name);
     if (!def) return { content: JSON.stringify({ error: `Herramienta desconocida o sin permiso: ${name}` }), sources: [], label: name };
     const handler = this.moduleRef.get<AssistantToolHandler>(def.handler as never, { strict: false });
-    return { content: clip(JSON.stringify(await handler.run(args))), sources: [{ kind: 'data', label: def.description.split('.')[0]!, ref: def.code }], label: def.code };
+    const label = def.description.split(/[.:]/)[0]!.trim();
+    return { content: clip(JSON.stringify(await handler.run(args))), sources: [{ kind: 'data', label, ref: def.code }], label };
   }
 }
 
@@ -149,10 +150,17 @@ export function buildQuery(ds: ReportDatasetInfo, a: Record<string, unknown>): R
   const byMonth = a.por_mes === true && ds.dateField;
   if (group || byMonth) {
     const fn = (['sum', 'count', 'avg', 'max', 'min'] as const).find((x) => x === a.medida) ?? 'sum';
-    // without an explicit field, the document amount is the natural measure (not a unit price)
-    const preferred = ['total', 'subtotal', 'amount', 'balance', 'net'].map((k) => numeric.find((f) => f.key === k)).find(Boolean);
-    const mField = field(a.campo_medida) ?? preferred ?? numeric.find((f) => f.type === 'money') ?? numeric[0];
-    const measures = fn === 'count' || !mField ? [{ field: (group ?? ds.fields[0]!).key, fn: 'count' as const }] : [{ field: mField.key, fn }];
+    // without an explicit field: the document amount (never a per-unit price or average cost) plus the quantity, if any
+    const perUnit = (k: string) => /price|avg|unit|rate|pct/i.test(k);
+    const money = ['total', 'value', 'subtotal', 'amount', 'balance', 'net'].map((k) => numeric.find((f) => f.key === k)).find(Boolean)
+      ?? numeric.find((f) => f.type === 'money' && !perUnit(f.key));
+    const quantity = numeric.find((f) => f.type === 'number' && /^(qty|quantity|cantidad)$/i.test(f.key));
+    const explicit = field(a.campo_medida);
+    let measures: ReportQuery['measures'];
+    if (fn === 'count') measures = [{ field: (group ?? ds.fields[0]!).key, fn: 'count' }];
+    else if (explicit) measures = [{ field: explicit.key, fn }];
+    else measures = [money, quantity].filter((f): f is NonNullable<typeof f> => Boolean(f)).map((f) => ({ field: f.key, fn }));
+    if (!measures.length) measures = [{ field: (group ?? ds.fields[0]!).key, fn: 'count' }];
     const groupBy = [...(byMonth ? [{ field: ds.dateField!, bucket: 'month' as const }] : []), ...(group ? [{ field: group.key }] : [])];
     const sortKey = measures[0]!.fn === 'count' ? 'count' : `${measures[0]!.fn}_${measures[0]!.field}`;
     return { dataset: ds.code, columns: [], filters, groupBy, measures, sort: byMonth && !group ? undefined : [{ key: sortKey, dir: 'desc' }], limit };

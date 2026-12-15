@@ -11,7 +11,7 @@ describe('assistant data tool → report query', () => {
   it('groups by a field with the document total as default measure, period on the date field', () => {
     expect(buildQuery(DS, { fuente: 'sales.invoice_lines', agrupar_por: 'Cliente', periodo: 'this_year' })).toEqual({
       dataset: 'sales.invoice_lines', columns: [], filters: [{ field: 'date', op: 'period', value: 'this_year' }],
-      groupBy: [{ field: 'customer' }], measures: [{ field: 'total', fn: 'sum' }], sort: [{ key: 'sum_total', dir: 'desc' }], limit: 15,
+      groupBy: [{ field: 'customer' }], measures: [{ field: 'total', fn: 'sum' }, { field: 'qty', fn: 'sum' }], sort: [{ key: 'sum_total', dir: 'desc' }], limit: 15,
     });
   });
   it('detail rows, text filters by substring, limit capped at 50, unknown periods ignored', () => {
@@ -20,5 +20,12 @@ describe('assistant data tool → report query', () => {
   });
   it('counts and monthly series', () => {
     expect(buildQuery(DS, { por_mes: true, medida: 'count' })).toMatchObject({ groupBy: [{ field: 'date', bucket: 'month' }], measures: [{ fn: 'count' }], sort: undefined });
+  });
+
+  it('stock: quantity and value, never the sum of average costs; explicit field wins', () => {
+    const STOCK = { code: 'inventory.stock', label: 'Existencias', module: 'inventory', fields: [{ key: 'product', label: 'Producto', type: 'text' },
+      { key: 'qty', label: 'Cantidad', type: 'number' }, { key: 'avgCost', label: 'Costo promedio', type: 'money' }, { key: 'value', label: 'Valor', type: 'money' }] };
+    expect(buildQuery(STOCK, { agrupar_por: 'product' }).measures).toEqual([{ field: 'value', fn: 'sum' }, { field: 'qty', fn: 'sum' }]);
+    expect(buildQuery(STOCK, { agrupar_por: 'product', campo_medida: 'qty' }).measures).toEqual([{ field: 'qty', fn: 'sum' }]);
   });
 });
